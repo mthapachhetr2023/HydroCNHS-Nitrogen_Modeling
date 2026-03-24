@@ -1,0 +1,45 @@
+Index:
+Sb1_2
+Mean
+
+Annual cali/vali result
+kge	r	rmse	nse0.79	0.881	17.824	0.50.79	0.881	17.824	0.5
+kge	r	rmse	nse0.742	0.969	9.527	0.8460.742	0.969	9.527	0.846
+
+Monthly cali/vali result
+kge	r	rmse	nse0.772	0.86	38.797	0.7230.772	0.86	38.797	0.723
+kge	r	rmse	nse0.755	0.767	42.863	0.4960.755	0.767	42.863	0.496
+
+Nitrogen annual simulation result
+kge	r	rmse	nse0.586	0.795	584.831	0.5820.586	0.795	584.831	0.582
+
+
+Nitrogen monthly simulation result
+kge	r	rmse	nse0.749	0.769	146.336	0.5680.749	0.769	146.336	0.568
+
+=========================================================
+Sol:
+CN2|Sb1_1                    86.4205
+CN2|Sb1_2                    87.2096
+IS|Sb1_1                      0.3180
+IS|Sb1_2                      0.3455
+Res|Sb1_1                     0.2612
+Res|Sb1_2                     0.4378
+Sep|Sb1_1                     0.0592
+Sep|Sb1_2                     0.1976
+Alpha|Sb1_1                   0.8851
+Alpha|Sb1_2                   0.8182
+Beta|Sb1_1                    0.8187
+Beta|Sb1_2                    0.4298
+Ur|Sb1_1                     12.3905
+Ur|Sb1_2                     11.4639
+Df|Sb1_1                      0.9646
+Df|Sb1_2                      0.4908
+Kc|Sb1_1                      1.4942
+Kc|Sb1_2                      1.4561
+GShape|('Sb1_1', 'Sb1_2')     3.5578
+GShape|('Sb1_2', 'Sb1_2')     8.2866
+GScale|('Sb1_1', 'Sb1_2')    10.8330
+GScale|('Sb1_2', 'Sb1_2')   133.0093
+Velo|('Sb1_1', 'Sb1_2')      20.7271
+Diff|('Sb1_1', 'Sb1_2')    1742.8547

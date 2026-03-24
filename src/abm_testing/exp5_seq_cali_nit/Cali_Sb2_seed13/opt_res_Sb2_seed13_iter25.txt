@@ -1,0 +1,10 @@
+  message: ABNORMAL: 
+  success: False
+   status: 2
+      fun: -0.8029686551467642
+        x: [ 2.140e-01  2.048e+00 ...  1.143e+00  1.000e+00]
+      nit: 0
+      jac: [-4.158e-03  6.128e-06 ...  1.022e-02  7.991e-04]
+     nfev: 336
+     njev: 21
+ hess_inv: <15x15 LbfgsInvHessProduct with dtype=float64>

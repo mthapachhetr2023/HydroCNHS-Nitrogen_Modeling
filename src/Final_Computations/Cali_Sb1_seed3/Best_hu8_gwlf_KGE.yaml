@@ -1,0 +1,64 @@
+Path: {WD: /Users/madanthapachhetri/Lehigh University Dropbox/Madan Thapa Chhetri/Project1/PhD
+    Research/HydroCNHS/src/Final_Computations, Modules: ''}
+WaterSystem:
+  StartDate: 2004/01/01
+  EndDate: 2022/12/31
+  DataLength: 6940
+  NumSubbasins: 2
+  Outlets: [Sb1_1, Sb1_2]
+  NodeGroups: []
+  RainfallRunoff: GWLF
+  Routing: Lohmann
+  ABM: null
+  Nitrogen: {StartMonth: 4}
+RainfallRunoff:
+  Sb1_1:
+    Inputs: {Area: 358078.7439, Latitude: 42.02266661, S0: 2, U0: 10, SnowS: 5}
+    Pars: {CN2: 60.03281850938973, IS: 0.1030419481747749, Res: 0.38831537733253674,
+      Sep: 0.4308525700136212, Alpha: 0.8689434320455558, Beta: 0.3375535280929021,
+      Ur: 11.489972638618747, Df: 0.9602187567568533, Kc: 1.4107958363105868}
+  Sb1_2:
+    Inputs: {Area: 313421.6133, Latitude: 42.22811557, S0: 2, U0: 10, SnowS: 5}
+    Pars: {CN2: 31.87539682273868, IS: 0.3439486946197259, Res: 0.48878353674164055,
+      Sep: 0.4415341504581317, Alpha: 0.4221380187100893, Beta: 0.8382320831138279,
+      Ur: 9.021766002762403, Df: 0.8897882163489617, Kc: 1.4871301175889151}
+Routing:
+  Sb1_2:
+    Sb1_1:
+      Inputs: {FlowLength: 55310, InstreamControl: false}
+      Pars: {GShape: 54.626883172375315, GScale: 136.41482412550315, Velo: 53.99726717772243,
+        Diff: 3641.9596463643097}
+    Sb1_2:
+      Inputs: {FlowLength: 0, InstreamControl: false}
+      Pars: {GShape: 3.610237127895415, GScale: 3.5517961894085057, Velo: null, Diff: null}
+Nitrogen:
+  Sb1_1:
+    Inputs:
+      IDs: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+      Areas: [14724.2, 19402.78, 30349.62, 11793.26, 9663.88, 11324.72, 22679.56,
+        27831.66, 10961.07, 6941.22, 33237.61, 36502.37, 19301.09, 21723.1, 29589.98,
+        7502.38, 24675.47]
+      CN: 74.43
+      DR: 0.168985928
+    Pars: {rno3: 0.0731152769065786, rnh4: 0.0731152769065786, n_conc: 1.0e-06, nue: 0.9,
+      sq_power: 1.0213444129726272}
+  Sb1_2:
+    Inputs:
+      IDs: [18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+      Areas: [103514.38, 10417.93, 9335.46, 26050.88, 13569.79, 12164.45, 8712.29,
+        14001.44, 11486.91, 10268.51, 16206.11, 43497.55, 21088.57]
+      CN: 72.83
+      DR: 0.171823175
+    Pars: {rno3: 3.2013767609819013, rnh4: 1.8231606074938709, n_conc: 1.170154996833746e-06,
+      nue: 0.8999999774527301, sq_power: 1.2627694206739317}
+SystemParsedData:
+  SimSeq: [Sb1_2]
+  AgSimSeq: null
+  RoutingOutlets: [Sb1_2]
+  DamAgents: null
+  RiverDivAgents: null
+  InsituAgents: null
+  ConveyingAgents: null
+  BackTrackingDict: {}
+  Edges: []
+  ConveyToNodes: []

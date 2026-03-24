@@ -1,0 +1,13 @@
+output,parameter,S1,S1_conf,S1_significant,ST,ST_conf,ST_significant,interaction_effect
+nitrogen_reduction_pct,a,1.0009255416657994,0.10562201353570164,True,1.0009255416657994,0.08718028821084817,True,0.0
+nitrogen_reduction_pct,final_target_reduction,0.0,0.0,False,0.0,0.0,False,0.0
+nitrogen_reduction_pct,subsidy_rate,0.0,0.0,False,0.0,0.0,False,0.0
+adoption_rate,a,0.9999764247249159,0.08109430477499849,True,0.9999764247249158,0.07443205258189481,True,-1.1102230246251565e-16
+adoption_rate,final_target_reduction,0.0,0.0,False,0.0,0.0,False,0.0
+adoption_rate,subsidy_rate,0.0,0.0,False,0.0,0.0,False,0.0
+cost_effectiveness,a,0.5999436503952937,0.09952387183691368,True,0.7528674036779174,0.09080824236018573,True,0.15292375328262364
+cost_effectiveness,final_target_reduction,0.0,0.0,False,0.0,0.0,False,0.0
+cost_effectiveness,subsidy_rate,0.2521055926003397,0.07275072722726439,True,0.3995737556136701,0.07173666985509952,True,0.14746816301333038
+total_policy_cost,a,0.05017069112511253,0.04915809370842811,True,0.15486842986752117,0.040270713321360806,True,0.10469773874240865
+total_policy_cost,final_target_reduction,0.0,0.0,False,0.0,0.0,False,0.0
+total_policy_cost,subsidy_rate,0.8126206094408476,0.12002590985695936,True,0.939140015445411,0.08620173018126316,True,0.12651940600456346

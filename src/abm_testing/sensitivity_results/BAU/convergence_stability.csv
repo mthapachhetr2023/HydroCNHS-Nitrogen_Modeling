@@ -1,0 +1,4 @@
+parameter,S1,S1_conf,S1_cv,S1_stable,ST,ST_conf,ST_cv,ST_stable,stable
+a,1.0009255416657994,0.11061297826782748,0.1105106960141499,True,1.0009255416657994,0.08813335994821991,0.08805186427907831,True,True
+final_target_reduction,0.0,0.0,0.0,True,0.0,0.0,0.0,True,True
+subsidy_rate,0.0,0.0,0.0,True,0.0,0.0,0.0,True,True

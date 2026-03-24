@@ -1,0 +1,10 @@
+  message: CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH
+  success: True
+   status: 0
+      fun: -0.7831282842174226
+        x: [ 3.918e+00  4.151e+00 ...  1.779e+00  1.000e+00]
+      nit: 8
+      jac: [-4.520e-03 -4.892e-03 ...  2.269e-03 -4.248e-03]
+     nfev: 432
+     njev: 27
+ hess_inv: <15x15 LbfgsInvHessProduct with dtype=float64>

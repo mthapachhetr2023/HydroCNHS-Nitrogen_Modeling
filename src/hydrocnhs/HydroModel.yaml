@@ -1,0 +1,14 @@
+Path: {WD: /Users/madanthapachhetri/Lehigh University Dropbox/Madan Thapa Chhetri/Project1/PhD
+    Research/src/hydrocnhs, Modules: ''}
+WaterSystem:
+  StartDate: 1981/1/1
+  EndDate: 2020/12/31
+  DataLength: 14610
+  NumSubbasins: 0
+  Outlets: []
+  NodeGroups: []
+  RainfallRunoff: null
+  Routing: Lohmann
+  ABM: null
+RainfallRunoff: {}
+Routing: {}

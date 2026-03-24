@@ -1,0 +1,97 @@
+Index:
+Sb4_6
+Mean
+
+Annual cali/vali result
+kge	r	rmse	nse0.936	0.984	16.041	0.9650.936	0.984	16.041	0.965
+kge	r	rmse	nse0.84	0.953	42.793	0.8660.84	0.953	42.793	0.866
+
+Monthly cali/vali result
+kge	r	rmse	nse0.845	0.857	125.776	0.7270.845	0.857	125.776	0.727
+kge	r	rmse	nse0.754	0.79	142.075	0.6050.754	0.79	142.075	0.605
+
+Nitrogen annual simulation result
+kge	r	rmse	nse0.626	0.845	1440.257	0.6760.626	0.845	1440.257	0.676
+
+
+Nitrogen monthly simulation result
+kge	r	rmse	nse0.789	0.79	334.847	0.5860.789	0.79	334.847	0.586
+
+=========================================================
+Sol:
+CN2|Sb4_1                    49.7205
+CN2|Sb4_2                    84.0684
+CN2|Sb4_3                    76.5561
+CN2|Sb4_4                    46.9799
+CN2|Sb4_5                    77.0128
+CN2|Sb4_6                    81.0300
+IS|Sb4_1                      0.4035
+IS|Sb4_2                      0.4423
+IS|Sb4_3                      0.4986
+IS|Sb4_4                      0.3624
+IS|Sb4_5                      0.3717
+IS|Sb4_6                      0.2372
+Res|Sb4_1                     0.4075
+Res|Sb4_2                     0.0630
+Res|Sb4_3                     0.1751
+Res|Sb4_4                     0.3964
+Res|Sb4_5                     0.1545
+Res|Sb4_6                     0.4116
+Sep|Sb4_1                     0.2148
+Sep|Sb4_2                     0.1908
+Sep|Sb4_3                     0.0459
+Sep|Sb4_4                     0.3227
+Sep|Sb4_5                     0.2628
+Sep|Sb4_6                     0.1280
+Alpha|Sb4_1                   0.7639
+Alpha|Sb4_2                   0.3745
+Alpha|Sb4_3                   0.9436
+Alpha|Sb4_4                   0.3095
+Alpha|Sb4_5                   0.5439
+Alpha|Sb4_6                   0.2467
+Beta|Sb4_1                    0.8307
+Beta|Sb4_2                    0.5605
+Beta|Sb4_3                    0.3836
+Beta|Sb4_4                    0.0319
+Beta|Sb4_5                    0.4846
+Beta|Sb4_6                    0.7379
+Ur|Sb4_1                     12.9449
+Ur|Sb4_2                     10.7916
+Ur|Sb4_3                     13.2700
+Ur|Sb4_4                      4.5121
+Ur|Sb4_5                     14.6683
+Ur|Sb4_6                     11.1025
+Df|Sb4_1                      0.9294
+Df|Sb4_2                      0.4119
+Df|Sb4_3                      0.5464
+Df|Sb4_4                      0.1457
+Df|Sb4_5                      0.6915
+Df|Sb4_6                      0.9991
+Kc|Sb4_1                      1.1114
+Kc|Sb4_2                      1.0129
+Kc|Sb4_3                      1.1763
+Kc|Sb4_4                      1.3464
+Kc|Sb4_5                      0.9730
+Kc|Sb4_6                      1.4589
+GShape|('Sb4_1', 'Sb4_6')    55.3874
+GShape|('Sb4_2', 'Sb4_6')    14.3989
+GShape|('Sb4_3', 'Sb4_6')    70.0596
+GShape|('Sb4_4', 'Sb4_6')    71.4676
+GShape|('Sb4_5', 'Sb4_6')    72.8047
+GShape|('Sb4_6', 'Sb4_6')    25.0304
+GScale|('Sb4_1', 'Sb4_6')    29.4677
+GScale|('Sb4_2', 'Sb4_6')    13.5580
+GScale|('Sb4_3', 'Sb4_6')    47.5200
+GScale|('Sb4_4', 'Sb4_6')   149.3995
+GScale|('Sb4_5', 'Sb4_6')   141.6365
+GScale|('Sb4_6', 'Sb4_6')     8.3198
+Velo|('Sb4_1', 'Sb4_6')      24.5289
+Velo|('Sb4_2', 'Sb4_6')       7.0552
+Velo|('Sb4_3', 'Sb4_6')      22.4483
+Velo|('Sb4_4', 'Sb4_6')       5.8202
+Velo|('Sb4_5', 'Sb4_6')       2.5912
+Diff|('Sb4_1', 'Sb4_6')     678.3452
+Diff|('Sb4_2', 'Sb4_6')     704.1129
+Diff|('Sb4_3', 'Sb4_6')    3061.7075
+Diff|('Sb4_4', 'Sb4_6')    2350.6948
+Diff|('Sb4_5', 'Sb4_6')     715.6669

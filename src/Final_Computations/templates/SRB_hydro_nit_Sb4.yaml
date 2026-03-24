@@ -1,0 +1,111 @@
+Path: {WD: /Users/madanthapachhetri/Lehigh University Dropbox/Madan Thapa Chhetri/Project1/PhD
+    Research/HydroCNHS/src/Final_Computations, Modules: ''}
+WaterSystem:
+  StartDate: 2004/01/01
+  EndDate: 2022/12/31
+  DataLength: 6940
+  NumSubbasins: 6
+  Outlets: [Sb4_1, Sb4_2, Sb4_3, Sb4_4, Sb4_5, Sb4_6]
+  NodeGroups: []
+  RainfallRunoff: GWLF
+  Routing: Lohmann
+  ABM: null
+  Nitrogen: {StartMonth: 4}
+RainfallRunoff:
+  Sb4_1:
+    Inputs: {Area: 413914.1238, Latitude: 40.91003613, S0: 2, U0: 10, SnowS: 5}
+    Pars: {CN2: -99, IS: -99, Res: -99, Sep: -99, Alpha: -99, Beta: -99, Ur: -99,
+      Df: -99, Kc: -99}
+  Sb4_2:
+    Inputs: {Area: 268048.2395, Latitude: 41.43913889, S0: 2, U0: 10, SnowS: 5}
+    Pars: {CN2: -99, IS: -99, Res: -99, Sep: -99, Alpha: -99, Beta: -99, Ur: -99,
+      Df: -99, Kc: -99}
+  Sb4_3:
+    Inputs: {Area: 200370.2384, Latitude: 40.98238725, S0: 2, U0: 10, SnowS: 5}
+    Pars: {CN2: -99, IS: -99, Res: -99, Sep: -99, Alpha: -99, Beta: -99, Ur: -99,
+      Df: -99, Kc: -99}
+  Sb4_4:
+    Inputs: {Area: 203212.7785, Latitude: 41.36651184, S0: 2, U0: 10, SnowS: 5}
+    Pars: {CN2: -99, IS: -99, Res: -99, Sep: -99, Alpha: -99, Beta: -99, Ur: -99,
+      Df: -99, Kc: -99}
+  Sb4_5:
+    Inputs: {Area: 254051.5738, Latitude: 41.60742124, S0: 2, U0: 10, SnowS: 5}
+    Pars: {CN2: -99, IS: -99, Res: -99, Sep: -99, Alpha: -99, Beta: -99, Ur: -99,
+      Df: -99, Kc: -99}
+  Sb4_6:
+    Inputs: {Area: 468474.2792, Latitude: 41.28098696, S0: 2, U0: 10, SnowS: 5}
+    Pars: {CN2: -99, IS: -99, Res: -99, Sep: -99, Alpha: -99, Beta: -99, Ur: -99,
+      Df: -99, Kc: -99}
+Routing:
+  Sb4_6:
+    Sb4_1:
+      Inputs: {FlowLength: 162090, InstreamControl: false}
+      Pars: {GShape: -99, GScale: -99, Velo: -99, Diff: -99}
+    Sb4_2:
+      Inputs: {FlowLength: 162090, InstreamControl: false}
+      Pars: {GShape: -99, GScale: -99, Velo: -99, Diff: -99}
+    Sb4_3:
+      Inputs: {FlowLength: 102670, InstreamControl: false}
+      Pars: {GShape: -99, GScale: -99, Velo: -99, Diff: -99}
+    Sb4_4:
+      Inputs: {FlowLength: 102670, InstreamControl: false}
+      Pars: {GShape: -99, GScale: -99, Velo: -99, Diff: -99}
+    Sb4_5:
+      Inputs: {FlowLength: 84070, InstreamControl: false}
+      Pars: {GShape: -99, GScale: -99, Velo: -99, Diff: -99}
+    Sb4_6:
+      Inputs: {FlowLength: 0, InstreamControl: false}
+      Pars: {GShape: -99, GScale: -99, Velo: null, Diff: null}
+Nitrogen:
+  Sb4_1:
+    Inputs:
+      IDs: [150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163,
+        164, 165, 166, 167]
+      Areas: [16321.79, 19098.61, 34482.46, 36133.93, 17093.76, 14418.23, 5896.77,
+        14967.42, 13678.76, 42090.1, 53530.8, 13400.99, 22153.91, 15235.33, 12098.46,
+        8705.64, 8882.95, 56889.66]
+      CN: 65.63
+      DR: 0.165952606
+    Pars: {rno3: -99, rnh4: -99, n_conc: -99, nue: -99, sq_power: -99}
+  Sb4_2:
+    Inputs:
+      IDs: [168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181]
+      Areas: [18338.53, 24808.38, 23106.93, 16558.84, 7379.9, 11047.88, 53554.19,
+        6036.57, 5548.87, 14153.29, 6087.69, 52757.16, 5438.67, 8195.74]
+      CN: 53.73
+      DR: 0.175214982
+    Pars: {rno3: -99, rnh4: -99, n_conc: -99, nue: -99, sq_power: -99}
+  Sb4_3:
+    Inputs:
+      IDs: [182, 183, 184, 185, 186, 187, 188, 189, 190, 191]
+      Areas: [30092.42, 18883.73, 15025.62, 13258.63, 41737.49, 12298.44, 9456.56,
+        6809.3, 15997.71, 30822.99]
+      CN: 59.59
+      DR: 0.181705765
+    Pars: {rno3: -99, rnh4: -99, n_conc: -99, nue: -99, sq_power: -99}
+  Sb4_4:
+    Inputs:
+      IDs: [192, 193, 194, 195, 196, 197, 198, 199]
+      Areas: [31984.31, 13305.18, 9015.11, 15394.5, 10873.54, 7005.75, 16705.21, 88156.44]
+      CN: 54.64
+      DR: 0.181386091
+    Pars: {rno3: -99, rnh4: -99, n_conc: -99, nue: -99, sq_power: -99}
+  Sb4_5:
+    Inputs:
+      IDs: [200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210]
+      Areas: [18567.83, 33237.74, 6559.07, 6409.03, 9279.52, 10641.56, 24258.84, 33580.98,
+        36263.29, 10471.79, 49654.83]
+      CN: 63.81
+      DR: 0.176393518
+    Pars: {rno3: -99, rnh4: -99, n_conc: -99, nue: -99, sq_power: -99}
+  Sb4_6:
+    Inputs:
+      IDs: [211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224,
+        225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238]
+      Areas: [9498.34, 22965.93, 9518.76, 6435.16, 26738.19, 16672.99, 31928.67, 12113.5,
+        19474.0, 18203.61, 23585.64, 6502.91, 34397.26, 5702.34, 8589.56, 10073.73,
+        8884.44, 12140.99, 5986.82, 11318.63, 16297.8, 11143.82, 5772.76, 27238.87,
+        11176.77, 25619.78, 16866.66, 6113.35]
+      CN: 68.81
+      DR: 0.163403795
+    Pars: {rno3: -99, rnh4: -99, n_conc: -99, nue: -99, sq_power: -99}

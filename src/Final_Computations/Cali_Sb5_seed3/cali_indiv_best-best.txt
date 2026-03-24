@@ -1,0 +1,58 @@
+Index:
+Sb5_3
+Mean
+
+Annual cali/vali result
+kge	r	rmse	nse0.894	0.955	11.89	0.910.894	0.955	11.89	0.91
+kge	r	rmse	nse0.89	0.968	14.281	0.9290.89	0.968	14.281	0.929
+
+Monthly cali/vali result
+kge	r	rmse	nse0.876	0.876	50.223	0.7510.876	0.876	50.223	0.751
+kge	r	rmse	nse0.896	0.899	45.453	0.7980.896	0.899	45.453	0.798
+
+Nitrogen annual simulation result
+kge	r	rmse	nse0.495	0.838	1598.262	0.5970.495	0.838	1598.262	0.597
+
+
+Nitrogen monthly simulation result
+kge	r	rmse	nse0.806	0.814	290.188	0.6410.806	0.814	290.188	0.641
+
+=========================================================
+Sol:
+CN2|Sb5_1                    38.0325
+CN2|Sb5_2                    68.5629
+CN2|Sb5_3                    38.3479
+IS|Sb5_1                      0.4912
+IS|Sb5_2                      0.0320
+IS|Sb5_3                      0.3334
+Res|Sb5_1                     0.0766
+Res|Sb5_2                     0.4256
+Res|Sb5_3                     0.2830
+Sep|Sb5_1                     0.1626
+Sep|Sb5_2                     0.2470
+Sep|Sb5_3                     0.3895
+Alpha|Sb5_1                   0.2629
+Alpha|Sb5_2                   0.1033
+Alpha|Sb5_3                   0.8101
+Beta|Sb5_1                    0.1255
+Beta|Sb5_2                    0.8404
+Beta|Sb5_3                    0.5283
+Ur|Sb5_1                      7.0138
+Ur|Sb5_2                      7.4286
+Ur|Sb5_3                     14.2624
+Df|Sb5_1                      0.5682
+Df|Sb5_2                      0.3765
+Df|Sb5_3                      0.7400
+Kc|Sb5_1                      1.4673
+Kc|Sb5_2                      1.4003
+Kc|Sb5_3                      1.4783
+GShape|('Sb5_1', 'Sb5_3')    15.5306
+GShape|('Sb5_2', 'Sb5_3')     7.9794
+GShape|('Sb5_3', 'Sb5_3')     3.7245
+GScale|('Sb5_1', 'Sb5_3')    17.4338
+GScale|('Sb5_2', 'Sb5_3')    52.2042
+GScale|('Sb5_3', 'Sb5_3')    11.3748
+Velo|('Sb5_1', 'Sb5_3')      12.5168
+Velo|('Sb5_2', 'Sb5_3')      46.8909
+Diff|('Sb5_1', 'Sb5_3')    3548.9433
+Diff|('Sb5_2', 'Sb5_3')    3261.9611
