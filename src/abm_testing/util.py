@@ -1,11 +1,18 @@
 import os
 import pickle
+import sys
+from pathlib import Path
 from copy import deepcopy, copy
 import numpy as np
 import pandas as pd
 from pandas import DataFrame
 from scipy import stats
 from matplotlib import pyplot as plt
+
+# Use the local package with the nitrogen API required by this ABM.
+HY_PATH = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HY_PATH))
+
 import hydrocnhs as hy
 import hydrocnhs.calibration as cali
 
@@ -471,7 +478,7 @@ def write_pkl(path, data, warning=True):
 
 class Map(object):
     def __init__(self):
-        wd = "/Users/madanthapachhetri/Lehigh University Dropbox/Madan Thapa Chhetri/Project1/PhD Research/HydroCNHS/src/abm_testing/exp7_abm"
+        wd = str(Path(__file__).resolve().parent / "exp7_abm")
         (agt_gpd, ro_bound, res_point, ro_point, river) = load_pkl(
             os.path.join(wd, "plot_map_Sb6.pkl")
         )

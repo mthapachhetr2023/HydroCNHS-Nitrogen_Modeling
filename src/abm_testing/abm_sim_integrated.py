@@ -10,10 +10,8 @@ from copy import deepcopy
 import sys
 from pathlib import Path
 
-# point to the local HydroCNHS/src folder
-HY_PATH = Path(
-    "/Users/madanthapachhetri/Lehigh University Dropbox/Madan Thapa Chhetri/Project1/PhD Research/Github_upload/HydroCNHS/src"
-)
+# Use the same local package as util.py, independent of the working directory.
+HY_PATH = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HY_PATH))
 
 import hydrocnhs as hy
@@ -28,8 +26,10 @@ from abm_integrated import (
     BMP,
 )
 from util import load_pkl
+from revision_experiments.timing import BMPResponseQueue
+from revision_experiments.banking import OneYearCreditBank
 
-# Import publication figure functions (only the ones we need)
+# Import spatial BMP visualization function
 from publication_figures import (
     fig11_mac_and_baseline_tn,
     fig14_bmp_and_nitrogen_reduction,
@@ -39,8 +39,11 @@ from publication_figures import (
     fig18_spatial_actions_only,
 )
 
-
+# ============================================================================
 # SIMULATION RUNNERS
+# ============================================================================
+
+
 def run_baseline_scenario(model_dict, prec_nit, biomass_nit, Q_frac):
     """
     Run pure biophysical baseline (no agents, no BMPs).
@@ -71,28 +74,36 @@ def run_integrated_abm_scenario(
     id2sb,
     dc_baseline,
     policy_scenario="BAU",
+    #subsidy_budget=10_000_0000,
+    #annual_max_budget=1_000_000,
     subsidy_budget=None,
     annual_max_budget=None,
     final_target_reduction=0.26,
     penalty_multiplier=1.5,
-    inflation_rate=0.02,
+    inflation_rate=0.0,
     a=0.25,
-    # a = 0.33,
+    #a = 0.33,
     bmp_type="Annual",
     seed=1,
     start_year=2005,
     warmup_years=5,
     console=True,
     # RL parameters (for sensitivity analysis)
-    learning_rate=0.1,
-    discount_factor=0.8,
-    epsilon=1,
+    learning_rate=0.725,
+    discount_factor=0.725,
+    epsilon=0.175,
     epsilon_decay=0.90,
+    q_init_mode="immediate_cost",
     # Subsidy rates (for sensitivity analysis)
     bau_subsidy_rate=0.75,
     ct_subsidy_rate=0.25,
     hybrid_social_rate=0.50,
     hybrid_economic_rate=0.25,
+    response_delay_years=0,
+    state_bins=4,
+    credit_banking=False,
+    bmp_cost_mode="annual",
+    decision_mode="q_learning",
 ):
     """
     Run integrated ABM scenario with full coupling between agents and biophysical model.
@@ -128,6 +139,10 @@ def run_integrated_abm_scenario(
     print("\n" + "=" * 60)
     print(f"RUNNING {policy_scenario.upper()} SCENARIO")
     print("=" * 60)
+    if state_bins not in (3, 4, 5):
+        raise ValueError("state_bins must be 3, 4, or 5")
+    if credit_banking and policy_scenario not in ("Cap_Trade", "Hybrid"):
+        raise ValueError("Credit banking applies only to market policies")
 
     # Setup
     master_seed = seed
@@ -160,6 +175,26 @@ def run_integrated_abm_scenario(
     dc.add_field(
         "market_choice", pd.DataFrame(index=agt_ids), "Market action (Buy/Sell/None)"
     )
+    for field, description in (
+        ("selected_action", "Primary farmer decision before market clearing"),
+        ("gross_accounting_load_mg", "Prior-year modeled farm TN load (Mg)"),
+        ("active_bmp_credit_mg", "Bridge credit for active BMPs awaiting physical effect (Mg)"),
+        ("compliance_deficit_mg", "Deficit requiring settlement (Mg)"),
+        ("abate_credit_mg", "Estimated BMP credit used for compliance (Mg)"),
+        ("credit_bought_mg", "Credits purchased for compliance (Mg)"),
+        ("penalty_volume_mg", "Uncovered deficit paid as a penalty (Mg)"),
+        ("q_choice_source", "Q-learning or benchmark choice source"),
+        ("current_cost_action", "Feasible action with the lowest current cost"),
+        ("greedy_matches_current_cost",
+         "Greedy Q-choice matched the current-cost least-cost action"),
+        ("q_action_was_untried", "Chosen action had zero Q before choice"),
+        ("q_action_was_tied", "Greedy choice had tied minimum Q values"),
+        ("physical_bmp_reduction_fraction",
+         "Physical source-reduction fraction from active BMP contracts"),
+        ("potential_bmp_reduction_fraction",
+         "Potential-efficiency reduction fraction used for accounting"),
+    ):
+        dc.add_field(field, pd.DataFrame(index=agt_ids), description)
 
     # Aggregate metrics
     dc.add_field("adoption_rate", [], "Fraction of agents with active BMPs")
@@ -169,6 +204,12 @@ def run_integrated_abm_scenario(
     dc.add_field("credit_price", [], "Market credit price ($/Mg)")
     dc.add_field("penalty_price", [], "Penalty price ($/Mg)")
     dc.add_field("market_volume", [], "Volume traded (Mg)")
+    dc.add_field("bmp_deficit_boundaries", [], "Annual deficit-state boundaries (Mg)")
+    dc.add_field("mean_abs_td_error", [], "Annual mean absolute TD error")
+    dc.add_field("q_state_visits", [], "Annual Q-state visit counts")
+    dc.add_field("q_greedy_revisit_count", [], "Revisited agent-states per year")
+    dc.add_field("q_greedy_stable_count", [], "Revisited agent-states with unchanged preferred action")
+    dc.add_field("pending_bmp_effect_agent_years", 0, "Effects pending after 2021")
 
     # Market diagnostics (Cap_Trade/Hybrid only)
     dc.add_field("num_buyers", [], "Number of agents wanting to buy credits")
@@ -178,17 +219,22 @@ def run_integrated_abm_scenario(
     dc.add_field("unfulfilled_demand", [], "Demand not met by market (Mg)")
     dc.add_field("num_penalized", [], "Number of agents choosing penalty over market")
     dc.add_field("total_penalties", [], "Total penalty payments ($)")
-
+    dc.add_field("annual_transaction_cost", [], "Buyer and seller market fees ($)")
+    dc.add_field("annual_credit_payment", [], "Gross credit purchases ($)")
+    dc.add_field("annual_credit_revenue", [], "Gross credit sales ($)")
+    dc.add_field("annual_resource_cost", [], "BMP, 10% administration, and fees ($)")
+    for field in (
+        "bank_open", "credits_generated", "bank_used_by_holder",
+        "credits_sold", "bank_expired", "bank_close",
+    ):
+        dc.add_field(field, [], f"Annual credit ledger: {field} (Mg)")
+    
     # NEW: Comprehensive cost tracking for policy comparison
-    dc.add_field(
-        "annual_bmp_cost", [], "Annual BMP investment cost - real resource cost ($)"
-    )
+    dc.add_field("annual_bmp_cost", [], "Annual BMP investment cost - real resource cost ($)")
     dc.add_field("cumulative_bmp_cost", [], "Cumulative BMP investment cost ($)")
-    dc.add_field(
-        "annual_policy_cost", [], "Annual total policy cost: BMP + Penalties ($)"
-    )
-    dc.add_field("cumulative_policy_cost", [], "Cumulative total policy cost ($)")
-
+    dc.add_field("annual_policy_cost", [], "Legacy BMP + penalty accounting ($); not social resource cost")
+    dc.add_field("cumulative_policy_cost", [], "Legacy cumulative BMP + penalty accounting ($)")
+    
     dc.add_field("avg_allowance", [], "Average allowance per agent (Mg)")
     dc.add_field("avg_emissions", [], "Average emissions per agent (Mg)")
     dc.add_field(
@@ -227,9 +273,7 @@ def run_integrated_abm_scenario(
         for agt_id in agt_ids:
             if agt_id in baseline_nit_agt.columns:
                 # Use 2009 load as baseline reference (not multi-year mean)
-                baseline_loads_per_agent[agt_id] = baseline_nit_agt[agt_id].iloc[
-                    baseline_year_idx
-                ]
+                baseline_loads_per_agent[agt_id] = baseline_nit_agt[agt_id].iloc[baseline_year_idx]
             else:
                 baseline_loads_per_agent[agt_id] = 100.0  # Default fallback
     else:
@@ -263,6 +307,10 @@ def run_integrated_abm_scenario(
             discount_factor=discount_factor,
             epsilon=epsilon,
             epsilon_decay=epsilon_decay,
+            q_init_mode=q_init_mode,
+            state_bins=state_bins,
+            bmp_cost_mode=bmp_cost_mode,
+            decision_mode=decision_mode,
         )
 
     # Set dynamic penalties based on agent MACs
@@ -270,9 +318,7 @@ def run_integrated_abm_scenario(
 
     print(f"✓ Agents initialized")
     print(f"  Policy: {policy_scenario}")
-    print(
-        f"  Subsidy budget: {'Unlimited' if subsidy_budget is None else f'${subsidy_budget:,.0f}'}"
-    )
+    print(f"  Subsidy budget: {'Unlimited' if subsidy_budget is None else f'${subsidy_budget:,.0f}'}")
     print(
         f"  Price floor: ${policy_mgr.price_floor:.2f}/Mg"
         if policy_mgr.price_floor
@@ -301,11 +347,22 @@ def run_integrated_abm_scenario(
 
     # Track costs for Q-learning update in next iteration
     previous_year_costs = {}
+    response_queue = BMPResponseQueue(response_delay_years)
+    credit_bank = OneYearCreditBank(agt_ids) if credit_banking else None
+    previous_deficit_edges = None
+    previous_greedy_action = {}
 
     for yr_idx in tqdm(
         range(sim_years), desc=f"{policy_scenario} Simulation", disable=not console
     ):
         actual_year = start_year + warmup_years + yr_idx
+
+        # Expire contracts from prior years before capacity and social norms
+        # are considered for this year's decisions. Newly adopted BMPs remain
+        # active for their full contract year, including the adoption year.
+        if yr_idx > 0:
+            for agt in agts.values():
+                agt.advance_year()
 
         # Annual reset
         policy_mgr.annual_reset()
@@ -320,46 +377,57 @@ def run_integrated_abm_scenario(
                 sim_years,
             )
 
-        # Set agent emissions from previous year's biophysical model
-        if yr_idx > 0 and hasattr(dc, "Nit_Y_agt") and len(dc.Nit_Y_agt) > 0:
-            for agt_id in agt_ids:
-                if agt_id in dc.Nit_Y_agt.columns:
-                    agts[agt_id].emissions = dc.Nit_Y_agt[agt_id].iloc[-1]
-
-        # Step 2: Calculate deficit quartiles using current year's allowances and emissions.
-        # Must happen before Q-learning update so next_state uses consistent bins.
-        deficit_values = []
+        # Compliance uses the previous modeled farm TN load. During a physical
+        # response delay, an active BMP receives estimated bridge credit until
+        # its effect has entered the prior-year modeled load. Once present,
+        # that load already reflects the BMP and no bridge credit is subtracted.
         for agt_id in agt_ids:
-            balance = agts[agt_id].allowance - agts[agt_id].emissions
-            if balance < 0:
-                deficit_values.append(abs(balance))
-
-        if deficit_values:
-            deficit_q1 = np.percentile(deficit_values, 25)
-            deficit_q2 = np.percentile(deficit_values, 50)
-            deficit_q3 = np.percentile(deficit_values, 75)
-        else:
-            deficit_q1, deficit_q2, deficit_q3 = 1.0, 5.0, 10.0
+            if yr_idx == 0:
+                modeled_load = float(baseline_loads_per_agent[agt_id])
+            else:
+                modeled_load = float(dc.Nit_Y_agt[agt_id].iloc[-1])
+            agts[agt_id].set_accounting_load(
+                modeled_load, yr_idx - 1, response_delay_years
+            )
+        if credit_bank is not None:
+            credit_bank.begin_year(agts)
 
         # ===== Q-LEARNING UPDATE FROM PREVIOUS YEAR =====
         # This is the proper (s, a, r, s') update:
-        # We now know s' (next_state) because emissions and quantile bins are updated
+        # We now know s' (next_state) because emissions have been updated
         if yr_idx > 0 and policy_scenario in ["Cap_Trade", "Hybrid"]:
+            td_errors_this_year = []
             for agt_id in agt_ids:
                 if agt_id in previous_year_costs and agts[agt_id].last_state:
+                    # Capture next_state using the new method
                     next_state = agts[agt_id].get_current_rl_state(
                         credit_price=policy_mgr.credit_price,
                         penalty_price=policy_mgr.penalty_price,
                         price_floor=policy_mgr.price_floor,
-                        deficit_q1=deficit_q1,
+                        deficit_q1=deficit_q1,  # Use previous year's quartiles
                         deficit_q2=deficit_q2,
                         deficit_q3=deficit_q3,
+                        deficit_edges=previous_deficit_edges,
                     )
 
                     # Update Q-table with proper (s, a, r, s') tuple
                     agts[agt_id].learn_from_experience(
-                        previous_year_costs[agt_id], next_state=next_state
+                        previous_year_costs[agt_id], next_state=next_state,
+                        next_credit_price=policy_mgr.credit_price,
+                        next_penalty_price=policy_mgr.penalty_price,
+                        next_subsidy_rate=(policy_mgr.ct_subsidy_rate
+                                           if policy_scenario == "Cap_Trade"
+                                           else policy_mgr.hybrid_economic_rate),
                     )
+                    if agts[agt_id].q_value_history:
+                        td_errors_this_year.append(abs(
+                            agts[agt_id].q_value_history[-1]["td_error"]
+                        ))
+        else:
+            td_errors_this_year = []
+        dc.mean_abs_td_error.append(
+            float(np.mean(td_errors_this_year)) if td_errors_this_year else np.nan
+        )
 
         # Randomize agent order
         shuffled_ids = scheduler.shuffle(agt_ids)
@@ -370,6 +438,33 @@ def run_integrated_abm_scenario(
         if policy_scenario in ["BAU", "Hybrid"]:
             for agt_id in shuffled_ids:
                 agts[agt_id].update_c(agts)
+
+        # Step 2: Calculate deficit quartiles for state discretization (Cap_Trade/Hybrid only)
+        deficit_values = []
+        for agt_id in shuffled_ids:
+            balance = (agts[agt_id].allowance
+                       + agts[agt_id].banked_allowances
+                       - agts[agt_id].emissions)
+            if balance < 0:
+                deficit_values.append(abs(balance))
+
+        # Calculate deficit quartiles for Q-learning state discretization
+        if deficit_values:
+            deficit_q1 = np.percentile(deficit_values, 25)
+            deficit_q2 = np.percentile(deficit_values, 50)
+            deficit_q3 = np.percentile(deficit_values, 75)
+        else:
+            deficit_q1, deficit_q2, deficit_q3 = 1.0, 5.0, 10.0
+        if state_bins == 4:
+            deficit_edges = (deficit_q1, deficit_q2, deficit_q3)
+        elif deficit_values:
+            deficit_edges = tuple(np.percentile(
+                deficit_values, np.arange(1, state_bins) * 100 / state_bins
+            ))
+        else:
+            deficit_edges = (0.0,) * (state_bins - 1)
+        previous_deficit_edges = deficit_edges
+        dc.bmp_deficit_boundaries.append(deficit_edges)
 
         # Step 3: Pre-market decisions (agents choose actions for current year)
         for agt_id in shuffled_ids:
@@ -382,11 +477,26 @@ def run_integrated_abm_scenario(
                 deficit_q3=deficit_q3,
                 agts=agts,
                 policy_manager=policy_mgr,
+                deficit_edges=deficit_edges,
             )
 
         # Step 4: Market clearing (for Cap_Trade/Hybrid)
+        requested_demand = sum(
+            agt.market_volume for agt in agts.values()
+            if agt.market_choice == "Buy"
+        )
+        offered_supply = sum(
+            agt.market_volume for agt in agts.values()
+            if agt.market_choice == "Sell"
+        )
         if policy_scenario in ["Cap_Trade", "Hybrid"]:
             policy_mgr.clear_market(agts)
+        bank_totals = credit_bank.settle_year(agts) if credit_bank else {}
+        for field in (
+            "bank_open", "credits_generated", "bank_used_by_holder",
+            "credits_sold", "bank_expired", "bank_close",
+        ):
+            getattr(dc, field).append(bank_totals.get(field, 0.0))
 
         # Step 5: Finalize compliance and calculate costs (save for next year's learning)
         previous_year_costs = {}  # Reset for current year
@@ -405,18 +515,27 @@ def run_integrated_abm_scenario(
         # Calculate annual BMP investment cost (the "real" resource cost)
         # This is the full BMP cost, regardless of who pays (government or farmer)
         annual_bmp_cost = 0.0
+        newly_adopted_units = {}
         for aid in agt_ids:
-            if agts[aid].new_bmp_units > 0:
+            newly_adopted_units[aid] = agts[aid].new_bmp_units
+            if bmp_cost_mode == "contract_start" and agts[aid].new_bmp_units > 0:
                 # BMP cost = units × base_cost_per_unit × inflation
-                inflation_factor = (1 + inflation_rate) ** yr_idx
+                # Match the inflation year used for the agent's gross BMP cost.
+                inflation_factor = (1 + inflation_rate) ** policy_mgr.num_years_active
                 unit_cost = (22.73 * 2.47105) * 1000  # Base $/unit ($56,163/1000ha)
-                annual_bmp_cost += (
-                    agts[aid].new_bmp_units * unit_cost * inflation_factor
-                )
+                annual_bmp_cost += agts[aid].new_bmp_units * unit_cost * inflation_factor
 
-        # Step 6: Execute BMP installations and age existing BMPs
+        # Step 6: Install this year's BMPs before simulating their effects
         for agt_id in shuffled_ids:
-            agts[agt_id].act(bmp_ty=bmp_type)
+            agts[agt_id].act(bmp_ty=bmp_type, year_index=yr_idx)
+        if bmp_cost_mode == "annual":
+            for aid in agt_ids:
+                previous_year_costs[aid] += agts[aid].settle_annual_bmp_cost(
+                    policy_mgr
+                )
+                annual_bmp_cost += agts[aid].annual_bmp_cost
+        response_queue.record(yr_idx, agts)
+        effective_ratio = response_queue.for_year(yr_idx, agt_ids)
 
         # ===== BIOPHYSICAL MODEL PHASE =====
 
@@ -428,7 +547,7 @@ def run_integrated_abm_scenario(
             # Get agent IDs in this subbasin
             sb_agent_ids = model_dict["Nitrogen"][sb]["Inputs"]["IDs"]
             nit_discount_dict[sb] = [
-                agts[aid].erosion_discount_ratio for aid in sb_agent_ids if aid in agts
+                effective_ratio[aid] for aid in sb_agent_ids if aid in agts
             ]
 
         # Run annual biophysical simulation
@@ -439,12 +558,31 @@ def run_integrated_abm_scenario(
         # Agent-level records
         dc.has_bmp[yr_idx] = [agts[aid].has_bmp for aid in agt_ids]
         dc.num_bmp_units[yr_idx] = [agts[aid].num_bmp_units for aid in agt_ids]
-        dc.new_bmp_units[yr_idx] = [agts[aid].new_bmp_units for aid in agt_ids]
+        dc.new_bmp_units[yr_idx] = [newly_adopted_units[aid] for aid in agt_ids]
         dc.cost_share[yr_idx] = [agts[aid].cost_share for aid in agt_ids]
         dc.total_cost_share[yr_idx] = [agts[aid].total_cost_share for aid in agt_ids]
         dc.c_threshold[yr_idx] = [agts[aid].c for aid in agt_ids]
         dc.compliance_status[yr_idx] = [agts[aid].compliance_status for aid in agt_ids]
         dc.market_choice[yr_idx] = [agts[aid].market_choice for aid in agt_ids]
+        for field in ("selected_action", "gross_accounting_load_mg",
+                      "active_bmp_credit_mg", "compliance_deficit_mg",
+                      "abate_credit_mg", "credit_bought_mg", "penalty_volume_mg",
+                      "q_choice_source", "current_cost_action",
+                      "greedy_matches_current_cost", "q_action_was_untried",
+                      "q_action_was_tied"):
+            getattr(dc, field)[yr_idx] = [getattr(agts[aid], field) for aid in agt_ids]
+        dc.physical_bmp_reduction_fraction[yr_idx] = [
+            1.0 - agts[aid].erosion_discount_ratio for aid in agt_ids
+        ]
+        dc.potential_bmp_reduction_fraction[yr_idx] = [
+            (
+                sum(bmp.units for bmp in agts[aid].bmps)
+                * agts[aid].potential_efficiency
+                / agts[aid].bmp_capcity
+                if agts[aid].bmp_capcity > 0 else 0.0
+            )
+            for aid in agt_ids
+        ]
 
         # Aggregate metrics
         dc.adoption_rate.append(sum(agts[aid].has_bmp for aid in agt_ids) / n_agents)
@@ -457,37 +595,50 @@ def run_integrated_abm_scenario(
 
         # Append BMP cost tracking (annual_bmp_cost was calculated before act())
         dc.annual_bmp_cost.append(annual_bmp_cost)
-        prev_cumulative_bmp = (
-            dc.cumulative_bmp_cost[-1] if dc.cumulative_bmp_cost else 0
-        )
+        prev_cumulative_bmp = dc.cumulative_bmp_cost[-1] if dc.cumulative_bmp_cost else 0
         dc.cumulative_bmp_cost.append(prev_cumulative_bmp + annual_bmp_cost)
+
 
         # Market diagnostics (Cap_Trade/Hybrid)
         if policy_scenario in ["Cap_Trade", "Hybrid"]:
             buyers = [a for a in agts.values() if a.market_choice == "Buy"]
             sellers = [a for a in agts.values() if a.market_choice == "Sell"]
-            penalized = [a for a in agts.values() if a.compliance_status == "Penalized"]
+            penalized = [a for a in agts.values() if a.penalty_volume_mg > 1e-9]
 
-            total_demand = sum(a.market_volume for a in buyers)
-            total_supply = sum(a.market_volume for a in sellers)
+            total_demand = requested_demand
+            total_supply = offered_supply
 
             dc.num_buyers.append(len(buyers))
             dc.num_sellers.append(len(sellers))
             dc.total_demand.append(total_demand)
             dc.total_supply.append(total_supply)
-            dc.unfulfilled_demand.append(
-                max(0, total_demand - policy_mgr.market_volume_traded)
-            )
+            dc.unfulfilled_demand.append(sum(
+                a.unfulfilled_demand for a in buyers
+            ))
             dc.num_penalized.append(len(penalized))
-            dc.total_penalties.append(
-                sum(a.last_deficit * policy_mgr.penalty_price for a in penalized)
-            )
+            dc.total_penalties.append(sum(a.penalty_paid for a in agts.values()))
             dc.avg_allowance.append(np.mean([a.allowance for a in agts.values()]))
             dc.avg_emissions.append(np.mean([a.emissions for a in agts.values()]))
 
-            # Track Q-learning actions
+            # Track only Q-learning actions actually chosen this year.
+            state_visits = {}
+            revisit_count = 0
+            stable_count = 0
             for aid in agt_ids:
                 if agts[aid].last_action_taken:
+                    state = agts[aid].last_state
+                    state_visits[str(state)] = state_visits.get(str(state), 0) + 1
+                    preferred = min(
+                        agts[aid].q_table[state],
+                        key=agts[aid].q_table[state].get,
+                    )
+                    visit_key = (aid, state)
+                    if visit_key in previous_greedy_action:
+                        revisit_count += 1
+                        stable_count += int(
+                            preferred == previous_greedy_action[visit_key]
+                        )
+                    previous_greedy_action[visit_key] = preferred
                     if agts[aid].last_action_taken not in dc.q_learning_actions.columns:
                         dc.q_learning_actions[agts[aid].last_action_taken] = 0
                     dc.q_learning_actions.loc[aid, agts[aid].last_action_taken] = (
@@ -497,21 +648,20 @@ def run_integrated_abm_scenario(
                         )
                         else 1
                     )
+            dc.q_state_visits.append(state_visits)
+            dc.q_greedy_revisit_count.append(revisit_count)
+            dc.q_greedy_stable_count.append(stable_count)
 
             # Record Q-value snapshots for convergence diagnostics
             for aid in agt_ids:
                 if agts[aid].q_table:
                     if aid not in dc.q_value_snapshots:
                         dc.q_value_snapshots[aid] = []
-                    dc.q_value_snapshots[aid].append(
-                        {
-                            "year": yr_idx,
-                            "q_table": {
-                                str(s): dict(v) for s, v in agts[aid].q_table.items()
-                            },
-                            "epsilon": agts[aid].epsilon,
-                        }
-                    )
+                    dc.q_value_snapshots[aid].append({
+                        "year": yr_idx,
+                        "q_table": {str(s): dict(v) for s, v in agts[aid].q_table.items()},
+                        "epsilon": agts[aid].epsilon,
+                    })
         else:
             # Fill with zeros for non-market scenarios
             dc.num_buyers.append(0)
@@ -523,18 +673,34 @@ def run_integrated_abm_scenario(
             dc.total_penalties.append(0)
             dc.avg_allowance.append(0)
             dc.avg_emissions.append(0)
+            dc.q_state_visits.append({})
+            dc.q_greedy_revisit_count.append(0)
+            dc.q_greedy_stable_count.append(0)
+
+        transaction_cost_total = sum(
+            a.transaction_fee_paid for a in agts.values()
+        )
+        dc.annual_transaction_cost.append(transaction_cost_total)
+        dc.annual_credit_payment.append(sum(
+            a.credit_payment for a in agts.values()
+        ))
+        dc.annual_credit_revenue.append(sum(
+            a.credit_revenue for a in agts.values()
+        ))
+        dc.annual_resource_cost.append(
+            annual_bmp_cost * 1.10 + transaction_cost_total
+        )
 
         # ===== TOTAL POLICY COST CALCULATION =====
         # Total Policy Cost = BMP Costs + Penalties (the real societal cost)
         annual_penalties = dc.total_penalties[-1] if dc.total_penalties else 0
         annual_policy_cost = annual_bmp_cost + annual_penalties
         dc.annual_policy_cost.append(annual_policy_cost)
-
+        
         # Cumulative policy cost
-        prev_cumulative_policy = (
-            dc.cumulative_policy_cost[-1] if dc.cumulative_policy_cost else 0
-        )
+        prev_cumulative_policy = dc.cumulative_policy_cost[-1] if dc.cumulative_policy_cost else 0
         dc.cumulative_policy_cost.append(prev_cumulative_policy + annual_policy_cost)
+
 
         if console and (yr_idx % 5 == 0 or yr_idx == sim_years - 1):
             if policy_scenario in ["Cap_Trade", "Hybrid"]:
@@ -552,16 +718,6 @@ def run_integrated_abm_scenario(
                     f"Adoption={dc.adoption_rate[-1]:.1%}, "
                     f"BMPs={dc.total_bmp_units[-1]:.1f}, "
                     f"Subsidy=${dc.subsidy_spent_annual[-1]:,.0f}"
-                )
-
-    # ===== TERMINAL STATE Q-LEARNING UPDATE (last year) =====
-    # The final year's cost was stored but never used for learning since the loop ended.
-    # Treat it as a terminal state (next_state=None → no future cost bootstrapping).
-    if policy_scenario in ["Cap_Trade", "Hybrid"] and previous_year_costs:
-        for agt_id in agt_ids:
-            if agt_id in previous_year_costs and agts[agt_id].last_state:
-                agts[agt_id].learn_from_experience(
-                    previous_year_costs[agt_id], next_state=None
                 )
 
     print(f"\n✓ {policy_scenario} simulation complete")
@@ -588,13 +744,14 @@ def run_integrated_abm_scenario(
         if np.mean(dc.num_buyers) < 1:
             print(f"  ⚠ WARNING: Almost no buyers - allowances may be too generous!")
 
+    dc.pending_bmp_effect_agent_years = response_queue.pending_effect_years(
+        sim_years - 1
+    )
     return dc, agts
-
 
 # ============================================================================
 # ANALYSIS & PLOTTING FUNCTIONS
 # ============================================================================
-
 
 def compare_scenarios(dc_baseline, scenario_results, outlet="Sb6_2"):
     """
@@ -628,19 +785,14 @@ def compare_scenarios(dc_baseline, scenario_results, outlet="Sb6_2"):
 # 1. NITROGEN REDUCTIONS PLOT
 # ----------------------------------------------------------------------------
 
-
 def plot_nitrogen_reductions(
-    dc_baseline,
-    scenario_results,
-    start_year=2005,
-    outlet="Sb6_2",
-    outdir=".",
-    final_target_reduction=0.26,
+    dc_baseline, scenario_results, start_year=2005, outlet="Sb6_2", outdir=".",
+    final_target_reduction=0.26
 ):
     """
     Plot (A) Absolute Nitrogen Loads and (B) Percent Reduction over time.
     Generates two separate figures with relative years (Year 0 = 2010).
-
+    
     Includes a target trajectory line showing the path from baseline to final target.
     """
     print("Generating Nitrogen Reduction Plots...")
@@ -708,21 +860,21 @@ def plot_nitrogen_reductions(
     # Add Target Reduction Trajectory Line
     # Use 2009 baseline load (last year of warmup, before policy starts)
     df_baseline_full = pd.DataFrame(dc_baseline.get_field("Nit_Y"))
-
+    
     # 2009 is the baseline year (index = 2009 - start_year = 2009 - 2005 = 4)
     baseline_2009_idx = 2009 - start_year
     baseline_load_2009 = df_baseline_full[outlet].iloc[baseline_2009_idx]
-
+    
     # Target load at final year (26% reduction from 2009 baseline)
     target_load = baseline_load_2009 * (1 - final_target_reduction)
-
+    
     # Get number of years in the plot (from 2010 onwards)
     _, baseline_values = get_relative_data(dc_baseline, "Nit_Y")
     n_years = len(baseline_values)
-
+    
     # Create trajectory from 2009 baseline to final year target
     target_trajectory = np.linspace(baseline_load_2009, target_load, n_years)
-
+    
     ax.plot(
         range(n_years),
         target_trajectory,
@@ -732,9 +884,7 @@ def plot_nitrogen_reductions(
         label=f"Target Trajectory (2009 → {final_target_reduction*100:.0f}% reduction)",
     )
 
-    ax.set_title(
-        f"Annual Total Nitrogen Load at {outlet}", fontsize=14, fontweight="bold"
-    )
+    ax.set_title(f"Annual Total Nitrogen Load at {outlet}", fontsize=14, fontweight="bold")
     # ax.set_xlabel(f" Years of Simulation (Year 0 = {POLICY_START})")
     ax.set_xlabel(f" Years of Simulation")
     ax.set_ylabel("Total Nitrogen Load (Mg/yr)")
@@ -786,7 +936,6 @@ def plot_nitrogen_reductions(
     plt.tight_layout()
     plt.savefig(os.path.join(outdir, "1b_nitrogen_reduction.png"), dpi=300)
     plt.close()
-
 
 # ----------------------------------------------------------------------------
 # 2. MARKET MECHANISMS PLOT (COMPARATIVE)
@@ -844,15 +993,7 @@ def plot_market_mechanisms(scenario_results, outdir="."):
     ax.grid(True, alpha=0.3)
     ax.legend(loc="upper left")
     # Add subfigure label (a)
-    ax.text(
-        -0.08,
-        1.05,
-        "(a)",
-        transform=ax.transAxes,
-        fontsize=14,
-        fontweight="bold",
-        va="top",
-    )
+    ax.text(-0.08, 1.05, "(a)", transform=ax.transAxes, fontsize=14, fontweight="bold", va="top")
 
     # 2. Volume Comparison
     ax = axes[1]
@@ -876,15 +1017,7 @@ def plot_market_mechanisms(scenario_results, outdir="."):
     ax.grid(True, alpha=0.3)
     ax.legend(loc="upper left")
     # Add subfigure label (b)
-    ax.text(
-        -0.08,
-        1.05,
-        "(b)",
-        transform=ax.transAxes,
-        fontsize=14,
-        fontweight="bold",
-        va="top",
-    )
+    ax.text(-0.08, 1.05, "(b)", transform=ax.transAxes, fontsize=14, fontweight="bold", va="top")
 
     # 3. Active Participants (Buyers + Sellers)
     ax = axes[2]
@@ -911,25 +1044,15 @@ def plot_market_mechanisms(scenario_results, outdir="."):
     ax.legend()
     ax.grid(True, alpha=0.3)
     # Add subfigure label (c)
-    ax.text(
-        -0.08,
-        1.05,
-        "(c)",
-        transform=ax.transAxes,
-        fontsize=14,
-        fontweight="bold",
-        va="top",
-    )
+    ax.text(-0.08, 1.05, "(c)", transform=ax.transAxes, fontsize=14, fontweight="bold", va="top")
 
     plt.tight_layout()
     plt.savefig(os.path.join(outdir, "2_market_mechanisms_comparison.png"), dpi=300)
     plt.close()
 
-
 # ----------------------------------------------------------------------------
 # 3. BMP ADOPTION PLOT
 # ----------------------------------------------------------------------------
-
 
 def plot_bmp_adoptions(scenario_results, outdir="."):
     """
@@ -1086,8 +1209,12 @@ def plot_mac_curve(agts, market_price=None, penalty_price=None, outdir="."):
     plt.savefig(os.path.join(outdir, "4_mac_curve.png"), dpi=300)
     plt.close()
 
+
+# ----------------------------------------------------------------------------
 # 5. AGENT DECISION STACKED BAR CHART
 # ----------------------------------------------------------------------------
+
+
 def plot_agent_decisions(dc, scenario_name="Cap_Trade", outdir="."):
     """
     Visualize how agent strategies evolve over time (Abate vs Buy vs Penalty).
@@ -1121,14 +1248,11 @@ def plot_agent_decisions(dc, scenario_name="Cap_Trade", outdir="."):
                 # Only count fully successful purchases as "Bought"
                 "Bought": yr_statuses.count("Bought"),
                 # Include Partial_Buy and failed buys in Penalized
-                "Penalized": (
-                    yr_statuses.count("Penalized") + yr_statuses.count("Partial_Buy")
-                ),
-                "Compliant": (
-                    yr_statuses.count("Compliant")
-                    + yr_statuses.count("Pending")
-                    + yr_statuses.count("Sold")
-                ),
+                "Penalized": (yr_statuses.count("Penalized") 
+                             + yr_statuses.count("Partial_Buy")),
+                "Compliant": (yr_statuses.count("Compliant")
+                             + yr_statuses.count("Pending")
+                             + yr_statuses.count("Sold")),
             }
         )
 
@@ -1216,11 +1340,11 @@ def analyze_subsidy_spending(dc_baseline, scenario_results, outlet="Sb6_2"):
                     else 0
                 )
                 total_policy_cost += total_penalties
-
+        
         # Get BMP abatement cost (real resource cost)
         cumulative_bmp_cost = dc.get_field("cumulative_bmp_cost")
         total_bmp_cost = cumulative_bmp_cost[-1] if cumulative_bmp_cost else 0
-
+        
         # Get total penalties
         total_penalties = (
             sum(dc.get_field("total_penalties"))
@@ -1229,9 +1353,7 @@ def analyze_subsidy_spending(dc_baseline, scenario_results, outlet="Sb6_2"):
         )
 
         # Calculate cost-effectiveness ($/Mg)
-        cost_per_mg = (
-            total_policy_cost / reduction_mg if reduction_mg > 0 else float("inf")
-        )
+        cost_per_mg = total_policy_cost / reduction_mg if reduction_mg > 0 else float("inf")
 
         summary_data.append(
             {
@@ -1378,16 +1500,16 @@ def plot_cost_effectiveness_bar(summary_df, outdir="."):
     ax.grid(axis="y", alpha=0.3, linestyle="--")
 
     # Add a horizontal line for reference (e.g., median)
-    # median_cost = np.median(cost_per_mg)
-    # ax.axhline(
+    #median_cost = np.median(cost_per_mg)
+    #ax.axhline(
     #    median_cost,
     #    color="red",
     #    linestyle="--",
     #    linewidth=1,
     #    alpha=0.5,
     #    label=f"Median: ${median_cost:,.0f}/Mg",
-    # )
-    # ax.legend(loc="upper right", fontsize=10)
+    #)
+    #ax.legend(loc="upper right", fontsize=10)
 
     plt.tight_layout()
     plt.savefig(
@@ -1480,12 +1602,12 @@ def plot_policy_cost_comparison(
 ):
     """
     Generate two-panel figure comparing policy costs across scenarios.
-
+    
     Panel (a): Total Policy Cost ($ million) over years of simulation
     Panel (b): Accumulated Cost per 1% N Reduction ($ billion) over years
-
+    
     This matches the Sediment paper reference figure style.
-
+    
     Parameters
     ----------
     dc_baseline : Data_collector
@@ -1500,12 +1622,12 @@ def plot_policy_cost_comparison(
         Policy start year for labeling
     """
     print("Generating Policy Cost Comparison Figure...")
-
+    
     # Setup colors and styles (matching reference figure)
     colors = {
-        "BAU": "#1f77b4",  # Blue
+        "BAU": "#1f77b4",        # Blue
         "Cap_Trade": "#ff7f0e",  # Orange
-        "Hybrid": "#2ca02c",  # Green
+        "Hybrid": "#2ca02c",     # Green
     }
     markers = {"BAU": "o", "Cap_Trade": "x", "Hybrid": "s"}
     linestyles = {"BAU": "-", "Cap_Trade": "--", "Hybrid": ":"}
@@ -1514,16 +1636,16 @@ def plot_policy_cost_comparison(
         "Cap_Trade": "Cap-and-Trade",
         "Hybrid": "Hybrid",
     }
-
+    
     # Get baseline nitrogen loads
     baseline_loads = pd.DataFrame(dc_baseline.get_field("Nit_Y"))[outlet]
-
+    
     # Prepare data for each scenario
     scenario_data = {}
     for name, dc in scenario_results.items():
         # Get cumulative policy cost (BMP + Penalties)
         cumulative_policy_cost = dc.get_field("cumulative_policy_cost")
-
+        
         # If new field not available, fall back to old method
         if not cumulative_policy_cost:
             cumulative_subsidy = dc.get_field("subsidy_spent_total")
@@ -1531,24 +1653,20 @@ def plot_policy_cost_comparison(
             cumulative_policy_cost = [
                 s + p for s, p in zip(cumulative_subsidy, cumulative_penalties)
             ]
-
+        
         # Number of policy years (should be 12)
         n_policy_years = len(cumulative_policy_cost)
-
+        
         # Get scenario nitrogen loads (includes warmup years)
         scenario_loads_all = pd.DataFrame(dc.get_field("Nit_Y"))[outlet]
-
+        
         # Get ONLY the policy years (last n_policy_years entries)
         # scenario_loads_all has warmup + policy years, we only want policy years
-        scenario_loads = scenario_loads_all.iloc[-n_policy_years:].reset_index(
-            drop=True
-        )
-
+        scenario_loads = scenario_loads_all.iloc[-n_policy_years:].reset_index(drop=True)
+        
         # Similarly, get baseline loads for the same policy years
-        baseline_loads_policy = baseline_loads.iloc[-n_policy_years:].reset_index(
-            drop=True
-        )
-
+        baseline_loads_policy = baseline_loads.iloc[-n_policy_years:].reset_index(drop=True)
+        
         # Calculate N reduction percentage for each policy year
         n_reduction_pct = []
         for i in range(n_policy_years):
@@ -1560,7 +1678,7 @@ def plot_policy_cost_comparison(
                 reduction = 0
             # Use max to avoid negative or zero values that cause issues
             n_reduction_pct.append(max(0.001, reduction))
-
+        
         # Calculate cost per 1% N reduction (in $ million)
         cost_per_pct = []
         for cost, pct in zip(cumulative_policy_cost, n_reduction_pct):
@@ -1568,19 +1686,17 @@ def plot_policy_cost_comparison(
                 cost_per_pct.append((cost / 1e6) / pct)  # $ million per 1%
             else:
                 cost_per_pct.append(np.nan)
-
+        
         scenario_data[name] = {
-            "cumulative_cost": [
-                c / 1e6 for c in cumulative_policy_cost
-            ],  # Convert to $ million
+            "cumulative_cost": [c / 1e6 for c in cumulative_policy_cost],  # Convert to $ million
             "n_reduction_pct": n_reduction_pct,
             "cost_per_pct": cost_per_pct,
             "years": list(range(n_policy_years)),
         }
-
+    
     # Create two-panel figure
     fig, axes = plt.subplots(1, 2, figsize=(14, 6))
-
+    
     # ===== Panel (a): Total Policy Cost =====
     ax = axes[0]
     for name, data in scenario_data.items():
@@ -1594,6 +1710,7 @@ def plot_policy_cost_comparison(
             linewidth=2,
             label=labels.get(name, name),
         )
+    
 
     ax.set_xlabel("Years of Simulation", fontsize=12)
     ax.set_ylabel("Total Policy Cost ($ million)", fontsize=12)
@@ -1602,19 +1719,16 @@ def plot_policy_cost_comparison(
     ax.grid(True, alpha=0.3, linestyle=":")
     ax.set_xlim(0, max(data["years"]))
     ax.set_ylim(0, None)
-
+    
     # ===== Panel (b): Cost per 1% N Reduction =====
     ax = axes[1]
     for name, data in scenario_data.items():
         # Include all years with valid (non-NaN, non-infinite) values
-        valid_idx = [
-            i
-            for i, c in enumerate(data["cost_per_pct"])
-            if not np.isnan(c) and not np.isinf(c)
-        ]
+        valid_idx = [i for i, c in enumerate(data["cost_per_pct"]) 
+                     if not np.isnan(c) and not np.isinf(c)]
         years_valid = [data["years"][i] for i in valid_idx]
         cost_valid = [data["cost_per_pct"][i] for i in valid_idx]
-
+        
         ax.plot(
             years_valid,
             cost_valid,
@@ -1625,7 +1739,7 @@ def plot_policy_cost_comparison(
             linewidth=2,
             label=labels.get(name, name),
         )
-
+    
     ax.set_xlabel("Years of Simulation", fontsize=12)
     ax.set_ylabel("Accumulated Cost per\n1% N Reduction ($ million)", fontsize=12)
     ax.set_title("(b)", fontsize=14, fontweight="bold", loc="left")
@@ -1633,7 +1747,7 @@ def plot_policy_cost_comparison(
     ax.grid(True, alpha=0.3, linestyle=":")
     ax.set_xlim(0, max(data["years"]))
     ax.set_ylim(0, None)  # Auto-scale to show all data
-
+    
     plt.tight_layout()
     plt.savefig(
         os.path.join(outdir, "7_policy_cost_comparison.png"),
@@ -1641,24 +1755,16 @@ def plot_policy_cost_comparison(
         bbox_inches="tight",
     )
     plt.close()
-
-    print(
-        f"✓ Policy cost comparison figure saved to: {outdir}/7_policy_cost_comparison.png"
-    )
-
+    
+    print(f"✓ Policy cost comparison figure saved to: {outdir}/7_policy_cost_comparison.png")
+    
     # Also generate individual panels at higher resolution
-    for panel_name, (idx, ylabel, title) in enumerate(
-        [
-            (0, "Total Policy Cost ($ million)", "7a_total_policy_cost.png"),
-            (
-                1,
-                "Accumulated Cost per 1% N Reduction ($ billion)",
-                "7b_cost_per_percent_reduction.png",
-            ),
-        ]
-    ):
+    for panel_name, (idx, ylabel, title) in enumerate([
+        (0, "Total Policy Cost ($ million)", "7a_total_policy_cost.png"),
+        (1, "Accumulated Cost per 1% N Reduction ($ billion)", "7b_cost_per_percent_reduction.png"),
+    ]):
         fig, ax = plt.subplots(figsize=(8, 6))
-
+        
         for name, data in scenario_data.items():
             if idx == 0:
                 ax.plot(
@@ -1672,11 +1778,8 @@ def plot_policy_cost_comparison(
                     label=labels.get(name, name),
                 )
             else:
-                valid_idx = [
-                    i
-                    for i, c in enumerate(data["cost_per_pct"])
-                    if not np.isnan(c) and not np.isinf(c)
-                ]
+                valid_idx = [i for i, c in enumerate(data["cost_per_pct"]) 
+                             if not np.isnan(c) and not np.isinf(c)]
                 years_valid = [data["years"][i] for i in valid_idx]
                 cost_valid = [data["cost_per_pct"][i] for i in valid_idx]
                 ax.plot(
@@ -1689,21 +1792,25 @@ def plot_policy_cost_comparison(
                     linewidth=2.5,
                     label=labels.get(name, name),
                 )
-
+        
         ax.set_xlabel("Years of Simulation", fontsize=12)
         ax.set_ylabel(ylabel, fontsize=12)
         ax.legend(loc="best", fontsize=11, framealpha=0.9)
         ax.grid(True, alpha=0.3, linestyle=":")
         ax.set_xlim(0, None)
         ax.set_ylim(0, None)
-
+        
         plt.tight_layout()
         plt.savefig(os.path.join(outdir, title), dpi=300, bbox_inches="tight")
         plt.close()
-
+    
     return scenario_data
 
-# POST-simulation ANALYSIS: MAC-QUARTILE DECISIONS & PENALTY REDUCTION
+
+# ============================================================================
+# POST-SIMULATION ANALYSIS: MAC-QUARTILE DECISIONS & PENALTY REDUCTION
+# ============================================================================
+
 def analyze_mac_quartile_decisions(agts, scenario_results):
     """
     Cross-tabulate agent MAC quartiles with compliance decisions.
@@ -1730,11 +1837,8 @@ def analyze_mac_quartile_decisions(agts, scenario_results):
     # --- Build MAC Series (exclude agents with infinite MAC) ---
     agt_ids = list(agts.keys())
     mac_series = pd.Series(
-        {
-            aid: agts[aid].mac_per_mg
-            for aid in agt_ids
-            if agts[aid].mac_per_mg != float("inf")
-        },
+        {aid: agts[aid].mac_per_mg for aid in agt_ids
+         if agts[aid].mac_per_mg != float("inf")},
         dtype=float,
     )
 
@@ -1748,8 +1852,8 @@ def analyze_mac_quartile_decisions(agts, scenario_results):
 
     # --- Analyze each market scenario ---
     action_sets = {
-        "Abated": {"Abated"},
-        "Bought": {"Bought", "Partial_Buy"},
+        "Abated":   {"Abated"},
+        "Bought":   {"Bought", "Partial_Buy"},
         "Penalized": {"Penalized"},
     }
 
@@ -1761,9 +1865,7 @@ def analyze_mac_quartile_decisions(agts, scenario_results):
 
         display_name = "Cap-and-Trade" if scenario_name == "Cap_Trade" else "Hybrid"
         print(f"\n--- {display_name} ---")
-        print(
-            f"{'Quartile':<14} {'MAC Range ($/Mg)':<24} {'Abate %':>9} {'Buy %':>9} {'Penalty %':>9}  (n agents)"
-        )
+        print(f"{'Quartile':<14} {'MAC Range ($/Mg)':<24} {'Abate %':>9} {'Buy %':>9} {'Penalty %':>9}  (n agents)")
 
         for q_label in ["Q1 (Low)", "Q2", "Q3", "Q4 (High)"]:
             q_agents = [aid for aid, q in quartile_map.items() if q == q_label]
@@ -1786,9 +1888,7 @@ def analyze_mac_quartile_decisions(agts, scenario_results):
                         for col in cs.columns:
                             if cs.loc[aid, col] in status_values:
                                 count += 1
-                pcts[action_label] = (
-                    (count / total_periods * 100) if total_periods > 0 else 0.0
-                )
+                pcts[action_label] = (count / total_periods * 100) if total_periods > 0 else 0.0
 
             print(
                 f"  {q_label:<12} ${mac_lo:>8,.0f} – ${mac_hi:>8,.0f}"
@@ -1837,12 +1937,8 @@ def analyze_penalty_reduction(scenario_results):
     else:
         pct_reduction = 0.0
 
-    print(
-        f"\n  Cap-and-Trade cumulative penalty events : {ct_penalty_total:>6d} agent-years"
-    )
-    print(
-        f"  Hybrid cumulative penalty events        : {hyb_penalty_total:>6d} agent-years"
-    )
+    print(f"\n  Cap-and-Trade cumulative penalty events : {ct_penalty_total:>6d} agent-years")
+    print(f"  Hybrid cumulative penalty events        : {hyb_penalty_total:>6d} agent-years")
     print(f"  Reduction                               : {pct_reduction:>6.1f}%")
 
     # --- Per-agent spatial penalty counts ---
@@ -1863,37 +1959,31 @@ def analyze_penalty_reduction(scenario_results):
 
     print(f"\n  Per-agent penalty count statistics:")
     print(f"  {'':>30} {'C&T':>8} {'HYB':>8} {'Diff':>8}")
-    print(
-        f"  {'Mean':>30} {pen_ct.mean():>8.2f} {pen_hyb.mean():>8.2f} {diff.mean():>+8.2f}"
-    )
-    print(
-        f"  {'Median':>30} {pen_ct.median():>8.1f} {pen_hyb.median():>8.1f} {diff.median():>+8.1f}"
-    )
+    print(f"  {'Mean':>30} {pen_ct.mean():>8.2f} {pen_hyb.mean():>8.2f} {diff.mean():>+8.2f}")
+    print(f"  {'Median':>30} {pen_ct.median():>8.1f} {pen_hyb.median():>8.1f} {diff.median():>+8.1f}")
     print(f"  {'Max':>30} {pen_ct.max():>8d} {pen_hyb.max():>8d} {diff.max():>+8d}")
-    print(
-        f"  {'Agents with ≥1 penalty':>30} {(pen_ct > 0).sum():>8d} {(pen_hyb > 0).sum():>8d} {(pen_ct > 0).sum() - (pen_hyb > 0).sum():>+8d}"
-    )
+    print(f"  {'Agents with ≥1 penalty':>30} {(pen_ct > 0).sum():>8d} {(pen_hyb > 0).sum():>8d} {(pen_ct > 0).sum() - (pen_hyb > 0).sum():>+8d}")
 
     # --- Identify agents where HYB improved most (spatial insight) ---
     top_improved = diff.nlargest(10)
     if not top_improved.empty and top_improved.iloc[0] > 0:
         print(f"\n  Top 10 agents with largest penalty reduction (C&T → HYB):")
-        print(
-            f"  {'Agent ID':>10} {'C&T Penalties':>14} {'HYB Penalties':>14} {'Reduction':>10}"
-        )
+        print(f"  {'Agent ID':>10} {'C&T Penalties':>14} {'HYB Penalties':>14} {'Reduction':>10}")
         for aid in top_improved.index:
-            print(
-                f"  {aid:>10d} {pen_ct[aid]:>14d} {pen_hyb[aid]:>14d} {diff[aid]:>+10d}"
-            )
+            print(f"  {aid:>10d} {pen_ct[aid]:>14d} {pen_hyb[aid]:>14d} {diff[aid]:>+10d}")
 
     print("=" * 80 + "\n")
 
+
+# ============================================================================
 # MAIN EXECUTION
+# ============================================================================
+
 if __name__ == "__main__":
 
     # Load data
     print("Loading simulation data...")
-    proj_path = "/Users/madanthapachhetri/Lehigh University Dropbox/Madan Thapa Chhetri/Project1/PhD Research/Github_upload/HydroCNHS/src/abm_testing"
+    proj_path = str(Path(__file__).resolve().parent)
     wd = os.path.join(proj_path, "exp7_abm")
 
     (model_dict, prec_nit, biomass_nit, Q_frac) = load_pkl(
@@ -1915,8 +2005,9 @@ if __name__ == "__main__":
         "subsidy_budget": None,  # Unlimited
         "annual_max_budget": None,  # Unlimited
         "final_target_reduction": 0.26,  # 26% reduction target
-        "inflation_rate": 0.02,
+        "inflation_rate": 0.0,
         "a": 0.25,
+        #"a": 0.33,
         "bmp_type": "Annual",
         "seed": 42,
         "start_year": 2005,
@@ -1991,15 +2082,35 @@ if __name__ == "__main__":
     print(reductions.iloc[-1])
 
     # Create plots
-    wd1 = os.path.join(proj_path, "Outputs", "refined_figures")
+    wd1 = os.path.join(proj_path, "Outputs", "single_run")
     os.makedirs(wd1, exist_ok=True)
 
-    # 1. Nitrogen Reductions (1a_nitrogen_load.png)
+    # 1. Nitrogen Reductions
     plot_nitrogen_reductions(
         dc_baseline, scenario_results, start_year=2005, outlet="Sb6_2", outdir=wd1
     )
 
-    # 5. Agent Decisions (5_decisions_Cap_Trade.png, 5_decisions_Hybrid.png)
+    # 2. Market Mechanisms (Comparative)
+    plot_market_mechanisms(scenario_results, outdir=wd1)
+
+    # 3. BMP Adoptions
+    plot_bmp_adoptions(scenario_results, outdir=wd1)
+
+    # 4. MAC Curve (Using agents from Cap Trade as they have MAC calculated)
+    if "Cap_Trade" in scenario_results:
+        # Get last year's credit price for reference
+        final_price = scenario_results["Cap_Trade"].get_field("credit_price")[-1]
+        penalty_price = scenario_results["Cap_Trade"].get_field("penalty_price")[-1]
+
+        # Use simple agents list from the return
+        plot_mac_curve(
+            agts_cap,
+            market_price=final_price,
+            penalty_price=penalty_price,  # * 1.5, # Estimate or passing actual if available
+            outdir=wd1,
+        )
+
+    # 5. Agent Decisions
     if "Cap_Trade" in scenario_results:
         plot_agent_decisions(
             scenario_results["Cap_Trade"], scenario_name="Cap_Trade", outdir=wd1
@@ -2009,15 +2120,23 @@ if __name__ == "__main__":
             scenario_results["Hybrid"], scenario_name="Hybrid", outdir=wd1
         )
 
-    # 7. Policy Cost Comparison (7_policy_cost_comparison.png)
-    plot_policy_cost_comparison(
-        dc_baseline, scenario_results, outlet="Sb6_2", outdir=wd1
+    # 6. Subsidy Spending Analysis
+    summary_df = analyze_subsidy_spending(dc_baseline, scenario_results, outlet="Sb6_2")
+    plot_cumulative_policy_costs(scenario_results, outdir=wd1)
+    plot_cost_effectiveness_bar(summary_df, outdir=wd1)
+    save_summary_table(summary_df, outdir=wd1)
+    
+    # 7. NEW: Policy Cost Comparison (two-panel figure like Chung-Yi Lin)
+    plot_policy_cost_comparison(dc_baseline, scenario_results, outlet="Sb6_2", outdir=wd1)
+
+    # 11. MAC + Baseline TN Spatial Map
+    fig11_mac_and_baseline_tn(
+        agts=agts_cap,
+        dc_baseline=dc_baseline,
+        output_dir=wd1
     )
 
-    # 11. MAC + Baseline TN Spatial Map (Fig11_MAC_Baseline_TN.png)
-    fig11_mac_and_baseline_tn(agts=agts_cap, dc_baseline=dc_baseline, output_dir=wd1)
-
-    # 14. Combined BMP Adoption Rate & Nitrogen Reduction (Fig14_BMP_and_Nitrogen_Reduction.png)
+    # 14. Combined BMP Adoption Rate & Nitrogen Reduction (2×1)
     policy_years = list(range(12))  # 12 policy years (relative)
     fig14_bmp_and_nitrogen_reduction(
         dc_social=scenario_results["BAU"],
@@ -2028,10 +2147,10 @@ if __name__ == "__main__":
         output_dir=wd1,
         outlet="Sb6_2",
         start_year=2005,
-        warmup_years=5,
+        warmup_years=5
     )
 
-    # 15. Market Dynamics – Dual-Axis (Fig15_Market_Dynamics_DualAxis.png)
+    # 15. Market Dynamics – Dual-Axis (Price+Volume & Buyers vs Sellers)
     policy_years_fig15 = list(range(12))  # 12 policy years (relative)
     fig15_market_dynamics_dual_axis(
         dc_economic=scenario_results["Cap_Trade"],
@@ -2040,13 +2159,20 @@ if __name__ == "__main__":
         output_dir=wd1,
     )
 
-    # 17. Combined MAC Curve + Spatial Map (Fig17_MAC_Curve_Spatial.png)
+    # 17. Combined MAC Curve + Spatial Map
     fig17_mac_curve_and_spatial(
         agts=agts_cap,
         output_dir=wd1,
     )
 
-    # 18. Spatial Actions Only (Fig18_Spatial_Actions_Only.png)
+    # S1. MAC Decomposition (Supplementary: BMP Efficiency, Cropland, TN Load, MAC)
+    fig_S1_mac_decomposition(
+        agts=agts_cap,
+        dc_baseline=dc_baseline,
+        output_dir=wd1,
+    )
+
+    # 18. Spatial Actions Only (3×3: Abate, Buy, Penalty)
     fig18_spatial_actions_only(
         dc_social=scenario_results["BAU"],
         dc_economic=scenario_results["Cap_Trade"],
@@ -2054,12 +2180,9 @@ if __name__ == "__main__":
         output_dir=wd1,
     )
 
-    # S1. MAC Decomposition (FigS1_MAC_Decomposition.png)
-    fig_S1_mac_decomposition(
-        agts=agts_cap,
-        dc_baseline=dc_baseline,
-        output_dir=wd1,
-    )
+    # ---- MAC-Quartile × Decision Analysis & Penalty Reduction ----
+    analyze_mac_quartile_decisions(agts_cap, scenario_results)
+    analyze_penalty_reduction(scenario_results)
 
     print(f"\n✓ All refined figures saved to {wd1}")
 

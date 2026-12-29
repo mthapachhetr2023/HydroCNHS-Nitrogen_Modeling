@@ -1,0 +1,105 @@
+{
+  "target": 0.26,
+  "penalty_multiplier_range": [
+    1.0,
+    5.0
+  ],
+  "seed_per_parameter_sample": 42,
+  "base_samples": 512,
+  "runs_per_policy": 4096,
+  "parameters": {
+    "Cap_Trade": {
+      "num_vars": 6,
+      "names": [
+        "a",
+        "subsidy_rate",
+        "epsilon",
+        "learning_rate",
+        "discount_factor",
+        "penalty_multiplier"
+      ],
+      "bounds": [
+        [
+          0.0,
+          0.4
+        ],
+        [
+          0.0,
+          0.5
+        ],
+        [
+          0.05,
+          0.3
+        ],
+        [
+          0.5,
+          0.95
+        ],
+        [
+          0.5,
+          0.95
+        ],
+        [
+          1.0,
+          5.0
+        ]
+      ]
+    },
+    "Hybrid": {
+      "num_vars": 6,
+      "names": [
+        "a",
+        "subsidy_rate",
+        "epsilon",
+        "learning_rate",
+        "discount_factor",
+        "penalty_multiplier"
+      ],
+      "bounds": [
+        [
+          0.0,
+          0.4
+        ],
+        [
+          0.0,
+          0.75
+        ],
+        [
+          0.05,
+          0.3
+        ],
+        [
+          0.5,
+          0.95
+        ],
+        [
+          0.5,
+          0.95
+        ],
+        [
+          1.0,
+          5.0
+        ]
+      ]
+    }
+  },
+  "outcomes": [
+    "mean_annual_tn_reduction_pct",
+    "final_year_tn_reduction_pct",
+    "mean_adoption_pct",
+    "resource_cost_musd",
+    "resource_cost_per_pct_point_musd",
+    "penalties_musd",
+    "subsidies_musd",
+    "resource_cost_per_mg_tn_reduced_usd",
+    "credit_traded_mg",
+    "unfulfilled_demand_mg",
+    "adopt_primary_agent_years",
+    "buy_primary_agent_years",
+    "penalty_primary_agent_years",
+    "purchased_credit_agent_years",
+    "paid_penalty_agent_years"
+  ],
+  "bau_source": "existing fixed-target sensitivity analysis",
+  "note": "Common simulation seed per sample; intervals quantify Sobol estimation uncertainty, not variation across seeds."
+}

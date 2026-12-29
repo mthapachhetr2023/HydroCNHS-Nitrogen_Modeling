@@ -1,55 +1,102 @@
 """
+sobol_sensitivity_analysis.py
+
 GLOBAL SENSITIVITY ANALYSIS FOR ABM USING SOBOL METHOD
+=======================================================
+
 Implements Sobol-based sensitivity analysis using SALib for:
 - BAU: Social influence (a), Final reduction
-- Cap_Trade: Discount factor, Learning rate, Final reduction, Epsilon, penalty_multiplier
-- Hybrid: All 6 parameters
+- Cap_Trade: Discount factor, Learning rate, Final reduction, Epsilon
+- Hybrid: All 5 parameters
 
 Author: Madan Thapa Chhetri
 Date: December 25, 2025
+
+Revised for the Round 1 revision (November 2026):
+- the revised decision model and the settings of the 600-run ensemble are used
+  (no cost inflation, unlimited subsidy budget, annual BMP cost);
+- parameters that are not varied take the paper's values (learning rate 0.725,
+  discount factor 0.725, exploration rate 0.175);
+- outputs come from revision_experiments.metrics.summarize_run, so TN reduction
+  is the mean of the yearly percentages against the same-year baseline, and
+  penalties and subsidies are reported separately from resource cost;
+- runs are checkpointed so a long analysis can resume.
+
+Fig. 7 of the revised paper uses sobol_sensitivity_fixed_target_penalty.py.
 """
+
+import contextlib
 import os
 import sys
 import numpy as np
 import pandas as pd
 from pathlib import Path
 from joblib import Parallel, delayed
-from tqdm import tqdm
 import matplotlib.pyplot as plt
-import seaborn as sns
 from SALib.sample import saltelli
 from SALib.analyze import sobol
 import warnings
 
 warnings.filterwarnings("ignore")
 
-# Setup paths
-HY_PATH = Path(
-    "/Users/madanthapachhetri/Lehigh University Dropbox/Madan Thapa Chhetri/Project1/PhD Research/Github_upload/HydroCNHS/src"
-)
+# Setup paths: local model code first, then the HydroCNHS package.
+PROJ_PATH = Path(__file__).resolve().parent
+HY_PATH = PROJ_PATH.parent
 sys.path.insert(0, str(HY_PATH))
+sys.path.insert(0, str(PROJ_PATH))
 
 import hydrocnhs as hy
 from abm_sim_integrated import run_baseline_scenario, run_integrated_abm_scenario
 from util import load_pkl
+from revision_experiments.config import Q_LEARNING
+from revision_experiments.metrics import summarize_run
 
+# ============================================================================
 # CONFIGURATION
-# Number of base samples (total = N * (2D + 2) where D = num parameters)
-N_SAMPLES = 512
+# ============================================================================
 
-# Fixed parameters (not varied in sensitivity analysis)
+# Number of base samples (total = N * (D + 2) without second-order indices)
+N_SAMPLES = 512
+DEFAULT_OUTPUT_DIR = PROJ_PATH / "sensitivity_results_total_cost"
+CHUNK_SIZE = 256  # runs per checkpoint
+STRICT_SOBOL = False  # New analyses may require complete, finite paired samples.
+
+# Fixed settings, matching the corrected reviewer ensemble
 FIXED_PARAMS = {
-    "epsilon_decay": 0.90,
-    # penalty_multiplier: varied for Cap_Trade/Hybrid [1.0, 5.0]; BAU doesn't use it
+    "epsilon_decay": Q_LEARNING["epsilon_decay"],
+    "seed": 42,  # common random numbers across all parameter samples
+    "subsidy_budget": None,
+    "annual_max_budget": None,
+    "inflation_rate": 0.0,
+}
+
+# Reference values for parameters a scenario does not vary
+REFERENCE_PARAMS = {
+    "a": 0.25,
+    "final_target_reduction": 0.26,
+    "penalty_multiplier": 1.5,
+    "learning_rate": 0.725,
+    "discount_factor": 0.725,
+    "epsilon": 0.175,
+}
+REFERENCE_SUBSIDY = {
     "bau_subsidy_rate": 0.75,
     "ct_subsidy_rate": 0.25,
     "hybrid_social_rate": 0.50,
     "hybrid_economic_rate": 0.25,
-    "seed": 42,
-    "subsidy_budget": 10_000_000,
-    "annual_max_budget": 1_000_000,
-    "inflation_rate": 0.02,
 }
+
+# Outputs analyzed (all from summarize_run)
+OUTPUTS = [
+    "mean_annual_tn_reduction_pct",
+    "final_year_tn_reduction_pct",
+    "mean_adoption_pct",
+    "resource_cost_musd",
+    "resource_cost_per_pct_point_musd",
+    "penalties_musd",
+    "subsidies_musd",
+]
+PRIMARY_OUTPUT = "mean_annual_tn_reduction_pct"
 
 # Scenario-specific parameter definitions
 # Subsidy rate ranges:
@@ -65,20 +112,24 @@ PARAM_DEFINITIONS = {
     "Cap_Trade": {
         "num_vars": 6,
         "names": ["discount_factor", "learning_rate", "final_target_reduction", "epsilon", "subsidy_rate", "penalty_multiplier"],
-        "bounds": [[0.85, 0.99], [0.05, 0.30], [0.10, 0.40], [0.1, 1.0], [0.0, 0.50], [1.0, 5.0]],
+        "bounds": [[0.50, 0.95], [0.50, 0.95], [0.10, 0.40], [0.05, 0.30], [0.0, 0.50], [1.0, 5.0]],
     },
     "Hybrid": {
         "num_vars": 7,
         "names": ["a", "discount_factor", "learning_rate", "final_target_reduction", "epsilon", "subsidy_rate", "penalty_multiplier"],
-        "bounds": [[0.0, 0.4], [0.85, 0.99], [0.05, 0.30], [0.10, 0.40], [0.1, 1.0], [0.0, 0.75], [1.0, 5.0]],
+        "bounds": [[0.0, 0.4], [0.50, 0.95], [0.50, 0.95], [0.10, 0.40], [0.05, 0.30], [0.0, 0.75], [1.0, 5.0]],
     },
 }
 
+
+# ============================================================================
 # DATA LOADING
+# ============================================================================
+
+
 def load_model_data():
-    """Load all necessary model data."""
-    proj_path = HY_PATH / "abm_testing"
-    wd = proj_path / "exp7_abm"
+    """Load all necessary model data (same inputs as the reviewer ensemble)."""
+    wd = PROJ_PATH / "exp7_abm"
 
     # Load data files (matching abm_sim_integrated.py structure)
     (model_dict, prec_nit, biomass_nit, Q_frac) = load_pkl(
@@ -90,7 +141,13 @@ def load_model_data():
 
     return model_dict, prec_nit, biomass_nit, Q_frac, n_adj, cropland, beta_ab, id2sb
 
+
+
+# ============================================================================
 # SIMULATION WRAPPER
+# ============================================================================
+
+
 def run_single_simulation(
     param_values,
     param_names,
@@ -105,156 +162,118 @@ def run_single_simulation(
     id2sb,
     dc_baseline,
     run_id=0,
+    seed=FIXED_PARAMS["seed"],
+    bmp_cost_mode="annual",
 ):
     """
     Run a single ABM simulation with given parameter values.
 
-    Returns dict with output metrics.
+    Parameters not varied in this scenario take the reference values of the
+    corrected reviewer ensemble. Returns a dict with the output metrics.
     """
-    # Build parameter dict from varied parameters
-    params = {}
-    for name, value in zip(param_names, param_values):
-        params[name] = value
+    params = dict(REFERENCE_PARAMS)
+    params.update(zip(param_names, param_values))
 
-    # Fill in fixed parameters
-    for key, val in FIXED_PARAMS.items():
-        if key not in params:
-            params[key] = val
-
-    # Set defaults for parameters not in this scenario
-    if "a" not in params:
-        params["a"] = 0.25
-    if "discount_factor" not in params:
-        params["discount_factor"] = 0.95
-    if "learning_rate" not in params:
-        params["learning_rate"] = 0.1
-    if "epsilon" not in params:
-        params["epsilon"] = 0.8
-    if "penalty_multiplier" not in params:
-        params["penalty_multiplier"] = 1.5  # Default for BAU (not used but needed by PolicyManager)
-    if "subsidy_rate" not in params:
-        params["subsidy_rate"] = 0.50  # Default 50% if not varied
-
-    # Map the subsidy_rate to scenario-specific subsidy parameter
-    subsidy_rate = params.get("subsidy_rate", 0.50)
+    # The varied subsidy rate replaces the scenario's own rate(s); in Hybrid
+    # it sets both stages, as in the submitted design.
+    rates = dict(REFERENCE_SUBSIDY)
+    if "subsidy_rate" in params:
+        rate = params["subsidy_rate"]
+        if policy_scenario == "BAU":
+            rates["bau_subsidy_rate"] = rate
+        elif policy_scenario == "Cap_Trade":
+            rates["ct_subsidy_rate"] = rate
+        elif policy_scenario == "Hybrid":
+            rates["hybrid_social_rate"] = rate
+            rates["hybrid_economic_rate"] = rate
 
     try:
-        # Run simulation (suppressing console output)
-        dc, agts = run_integrated_abm_scenario(
-            model_dict=model_dict,
-            prec_nit=prec_nit,
-            biomass_nit=biomass_nit,
-            Q_frac=Q_frac,
-            n_adj=n_adj,
-            cropland=cropland,
-            beta_ab=beta_ab,
-            id2sb=id2sb,
-            dc_baseline=dc_baseline,
-            policy_scenario=policy_scenario,
-            subsidy_budget=params["subsidy_budget"],
-            annual_max_budget=params["annual_max_budget"],
-            final_target_reduction=params["final_target_reduction"],
-            penalty_multiplier=params["penalty_multiplier"],
-            inflation_rate=params["inflation_rate"],
-            a=params["a"],
-            # Use a fixed seed (no stochastic variation)
-            seed=params["seed"],
-            #seed=params["seed"] + run_id,  # Vary seed for stochasticity
-            console=False,
-            learning_rate=params["learning_rate"],
-            discount_factor=params["discount_factor"],
-            epsilon=params["epsilon"],
-            epsilon_decay=params["epsilon_decay"],
-            # Use the varied subsidy_rate for the appropriate scenario
-            bau_subsidy_rate=subsidy_rate if policy_scenario == "BAU" else params["bau_subsidy_rate"],
-            ct_subsidy_rate=subsidy_rate if policy_scenario == "Cap_Trade" else params["ct_subsidy_rate"],
-            hybrid_social_rate=subsidy_rate if policy_scenario == "Hybrid" else params["hybrid_social_rate"],
-            hybrid_economic_rate=subsidy_rate if policy_scenario == "Hybrid" else params["hybrid_economic_rate"],
-        )
-
-        # Extract output metrics
-        # 1. Nitrogen Reduction (%) — mean across all policy years
-        #    Compares each year's policy load to the counterfactual baseline
-        #    load for that same year, then averages across the full period.
-        nit_Y = pd.DataFrame(dc.get_field("Nit_Y"))
-        baseline_nit = pd.DataFrame(dc_baseline.get_field("Nit_Y"))
-
-        outlet = "Sb6_2"
-        # Exclude warmup years (2005–2009 = first 5 years, index 0–4)
-        # Only use policy-active years (2010–2021 = index 5 onward)
-        warmup_years = 5
-        policy_loads = nit_Y[outlet].values[warmup_years:]
-        baseline_loads = baseline_nit[outlet].values[warmup_years:]
-        # Compute year-by-year reduction, then take the mean
-        annual_reductions = []
-        for bl, pl in zip(baseline_loads, policy_loads):
-            if bl > 0:
-                annual_reductions.append(((bl - pl) / bl) * 100)
-            else:
-                annual_reductions.append(0.0)
-        nitrogen_reduction_pct = np.mean(annual_reductions)
-
-        # 2. BMP Adoption Rate (%)
-        # Safer handling: check if list exists and is non-empty
-        if hasattr(dc, 'adoption_rate') and dc.adoption_rate and len(dc.adoption_rate) > 0:
-            adoption_rate = dc.adoption_rate[-1] * 100
-        else:
-            adoption_rate = 0.0
-
-        # 3. Total Policy Cost ($)
-        total_cost = dc.subsidy_spent_total[-1] if dc.subsidy_spent_total else 0
-        total_penalties = sum(dc.total_penalties) if hasattr(dc, "total_penalties") and dc.total_penalties else 0
-        total_policy_cost = total_cost + total_penalties
-
-        # 4. Cost-Effectiveness ($/Mg reduced)
-        # Use final-year loads for cost-effectiveness (total cost / total Mg reduced)
-        final_baseline = baseline_loads[-1]
-        final_policy = policy_loads[-1]
-        total_reduction_mg = final_baseline - final_policy
-        if total_reduction_mg > 0:
-            cost_effectiveness = total_policy_cost / total_reduction_mg
-        else:
-            cost_effectiveness = np.nan  # Use NaN instead of inf for Sobol analysis
-
+        with open(os.devnull, "w") as devnull, \
+                contextlib.redirect_stdout(devnull), \
+                contextlib.redirect_stderr(devnull):
+            dc, _agts = run_integrated_abm_scenario(
+                model_dict=model_dict,
+                prec_nit=prec_nit,
+                biomass_nit=biomass_nit,
+                Q_frac=Q_frac,
+                n_adj=n_adj,
+                cropland=cropland,
+                beta_ab=beta_ab,
+                id2sb=id2sb,
+                dc_baseline=dc_baseline,
+                policy_scenario=policy_scenario,
+                subsidy_budget=FIXED_PARAMS["subsidy_budget"],
+                annual_max_budget=FIXED_PARAMS["annual_max_budget"],
+                final_target_reduction=params["final_target_reduction"],
+                penalty_multiplier=params["penalty_multiplier"],
+                inflation_rate=FIXED_PARAMS["inflation_rate"],
+                a=params["a"],
+                seed=seed,
+                console=False,
+                learning_rate=params["learning_rate"],
+                discount_factor=params["discount_factor"],
+                epsilon=params["epsilon"],
+                epsilon_decay=FIXED_PARAMS["epsilon_decay"],
+                bmp_cost_mode=bmp_cost_mode,
+                q_init_mode="immediate_cost",
+                **rates,
+            )
+        summary, _annual = summarize_run(dc_baseline, dc)
+        tn = summary["mean_annual_tn_reduction_pct"]
+        resource = summary["resource_cost_usd"]
+        # Preserve primary decisions separately from realized market outcomes:
+        # an adoption or purchase can also leave a residual penalty.
+        actions = dc.selected_action.to_numpy(object)
+        bought = dc.credit_bought_mg.to_numpy(float)
+        penalty = dc.penalty_volume_mg.to_numpy(float)
         return {
             "run_id": run_id,
-            "nitrogen_reduction_pct": nitrogen_reduction_pct,
-            "adoption_rate": adoption_rate,
-            "total_policy_cost": total_policy_cost,
-            "cost_effectiveness": cost_effectiveness,
+            "mean_annual_tn_reduction_pct": tn,
+            "final_year_tn_reduction_pct": summary["final_year_tn_reduction_pct"],
+            "mean_adoption_pct": 100.0 * summary["mean_adoption_rate"],
+            "final_adoption_pct": 100.0 * summary["final_adoption_rate"],
+            "resource_cost_musd": resource / 1e6,
+            "resource_cost_per_pct_point_musd": (
+                resource / 1e6 / tn if tn > 0 else np.nan
+            ),
+            "penalties_musd": summary["penalties_usd"] / 1e6,
+            "subsidies_musd": summary["subsidies_usd"] / 1e6,
+            "credit_traded_mg": summary["credit_traded_mg"],
+            "resource_cost_per_mg_tn_reduced_usd": summary["resource_cost_per_mg_tn_reduced_usd"],
+            "adopt_primary_agent_years": int(np.sum(actions == "Abate")),
+            "buy_primary_agent_years": int(np.sum(actions == "Buy")),
+            "penalty_primary_agent_years": int(np.sum(actions == "Penalty")),
+            "purchased_credit_agent_years": int(np.sum(bought > 1e-9)),
+            "paid_penalty_agent_years": int(np.sum(penalty > 1e-9)),
+            "unfulfilled_demand_mg": summary["unfulfilled_demand_mg"],
             "success": True,
         }
 
     except Exception as e:
         print(f"Run {run_id} failed: {e}")
-        return {
-            "run_id": run_id,
-            "nitrogen_reduction_pct": np.nan,
-            "adoption_rate": np.nan,
-            "total_policy_cost": np.nan,
-            "cost_effectiveness": np.nan,
-            "success": False,
-        }
+        failed = {name: np.nan for name in OUTPUTS}
+        failed.update({"run_id": run_id, "success": False})
+        return failed
 
 
+# ============================================================================
 # SENSITIVITY ANALYSIS
-def run_sensitivity_analysis(policy_scenario, n_jobs=-1, output_dir=None):
+# ============================================================================
+
+
+def run_sensitivity_analysis(policy_scenario, n_jobs=-1, output_dir=None,
+                             n_samples=N_SAMPLES, seed=FIXED_PARAMS["seed"],
+                             analyze_only=False, bmp_cost_mode="annual"):
     """
     Run Sobol sensitivity analysis for a given policy scenario.
 
-    Parameters
-    ----------
-    policy_scenario : str
-        One of "BAU", "Cap_Trade", "Hybrid"
-    n_jobs : int
-        Number of parallel jobs (-1 = all cores)
-    output_dir : str
-        Directory for output files
+    Simulations are run in chunks and appended to raw_results.csv, so an
+    interrupted analysis resumes from the last completed chunk.
 
     Returns
     -------
-    si : dict
-        Sobol indices from SALib
+    sobol_results : dict
+        Sobol indices from SALib, keyed by output
     results_df : pd.DataFrame
         Raw results from all simulations
     """
@@ -262,136 +281,113 @@ def run_sensitivity_analysis(policy_scenario, n_jobs=-1, output_dir=None):
     print(f"SOBOL SENSITIVITY ANALYSIS: {policy_scenario}")
     print(f"{'='*60}")
 
-    # Create output directory
-    if output_dir is None:
-        output_dir = HY_PATH / "abm_testing" / "sensitivity_results" / policy_scenario
-    else:
-        output_dir = Path(output_dir) / policy_scenario
+    output_dir = (
+        Path(output_dir or DEFAULT_OUTPUT_DIR) / bmp_cost_mode / policy_scenario
+    )
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Define problem
     problem = PARAM_DEFINITIONS[policy_scenario]
     print(f"Parameters: {problem['names']}")
     print(f"Bounds: {problem['bounds']}")
 
-    # Generate Saltelli samples
-    print(f"\nGenerating {N_SAMPLES} base samples...")
-    param_values = saltelli.sample(problem, N_SAMPLES, calc_second_order=False)
+    # Generate (or reload) the Saltelli sample
+    sample_path = output_dir / "samples.npy"
+    param_values = saltelli.sample(problem, n_samples, calc_second_order=False)
+    if sample_path.exists():
+        saved = np.load(sample_path)
+        if saved.shape != param_values.shape or not np.allclose(saved, param_values):
+            raise RuntimeError(
+                f"{sample_path} does not match N={n_samples}. "
+                "Use a new output directory."
+            )
+    else:
+        np.save(sample_path, param_values)
     n_runs = len(param_values)
-    print(f"Total simulation runs: {n_runs}")
+    print(f"Base samples: {n_samples}; total simulation runs: {n_runs}; seed: {seed}")
 
-    # Load model data
-    print("\nLoading model data...")
-    model_dict, prec_nit, biomass_nit, Q_frac, n_adj, cropland, beta_ab, id2sb = (
-        load_model_data()
-    )
+    raw_path = output_dir / "raw_results.csv"
+    done = pd.read_csv(raw_path) if raw_path.exists() else pd.DataFrame()
+    done_ids = set(done["run_id"]) if len(done) else set()
+    todo = [i for i in range(n_runs) if i not in done_ids]
+    print(f"Completed runs found: {len(done_ids)}; remaining: {len(todo)}")
 
-    # Run baseline
-    print("Running baseline scenario...")
-    dc_baseline = run_baseline_scenario(model_dict, prec_nit, biomass_nit, Q_frac)
-
-    # Run simulations in parallel
-    print(f"\nRunning {n_runs} simulations in parallel (n_jobs={n_jobs})...")
-
-    results = Parallel(n_jobs=n_jobs, verbose=10)(
-        delayed(run_single_simulation)(
-            param_values[i],
-            problem["names"],
-            policy_scenario,
-            model_dict,
-            prec_nit,
-            biomass_nit,
-            Q_frac,
-            n_adj,
-            cropland,
-            beta_ab,
-            id2sb,
-            dc_baseline,
-            run_id=i,
+    if todo and not analyze_only:
+        print("\nLoading model data...")
+        model_dict, prec_nit, biomass_nit, Q_frac, n_adj, cropland, beta_ab, id2sb = (
+            load_model_data()
         )
-        for i in range(n_runs)
-    )
+        print("Running baseline scenario...")
+        with open(os.devnull, "w") as devnull, contextlib.redirect_stdout(devnull):
+            dc_baseline = run_baseline_scenario(model_dict, prec_nit, biomass_nit, Q_frac)
 
-    # Convert to DataFrame
-    results_df = pd.DataFrame(results)
+        for start in range(0, len(todo), CHUNK_SIZE):
+            chunk = todo[start:start + CHUNK_SIZE]
+            results = Parallel(n_jobs=n_jobs)(
+                delayed(run_single_simulation)(
+                    param_values[i], problem["names"], policy_scenario,
+                    model_dict, prec_nit, biomass_nit, Q_frac, n_adj,
+                    cropland, beta_ab, id2sb, dc_baseline,
+                    run_id=i, seed=seed,
+                    bmp_cost_mode=bmp_cost_mode,
+                )
+                for i in chunk
+            )
+            chunk_df = pd.DataFrame(results)
+            for j, name in enumerate(problem["names"]):
+                chunk_df[name] = param_values[chunk, j]
+            chunk_df.to_csv(raw_path, mode="a", header=not raw_path.exists(),
+                            index=False)
+            print(f"  {start + len(chunk)}/{len(todo)} remaining runs complete")
 
-    # Add parameter values to results
-    for i, name in enumerate(problem["names"]):
-        results_df[name] = param_values[:, i]
+    results_df = pd.read_csv(raw_path).sort_values("run_id").reset_index(drop=True)
+    if len(results_df) != n_runs:
+        print(f"Only {len(results_df)}/{n_runs} runs available; indices not computed.")
+        return {}, results_df
+    if STRICT_SOBOL:
+        if results_df.run_id.tolist() != list(range(n_runs)):
+            raise ValueError("Duplicate or missing Sobol run IDs")
+        if not results_df.success.all():
+            raise ValueError("A simulation failed; Sobol samples must not be imputed")
+        for name in OUTPUTS:
+            if not np.isfinite(results_df[name].to_numpy(dtype=float)).all():
+                raise ValueError(f"Non-finite {name}; Sobol samples must not be imputed")
+    print(f"\nRaw results: {raw_path}")
 
-    # Save raw results
-    results_df.to_csv(output_dir / "raw_results.csv", index=False)
-    print(f"\nRaw results saved to {output_dir / 'raw_results.csv'}")
-
-    # Calculate Sobol indices for each output
-    outputs = ["nitrogen_reduction_pct", "adoption_rate", "cost_effectiveness", "total_policy_cost"]
     sobol_results = {}
-
-    for output_name in outputs:
+    for output_name in OUTPUTS:
         print(f"\nCalculating Sobol indices for: {output_name}")
-
-        # Get output values (handle NaN/inf)
-        Y = results_df[output_name].values
+        Y = results_df[output_name].values.astype(float)
         valid_mask = np.isfinite(Y)
         valid_pct = valid_mask.sum() / len(Y) * 100
-
-        # Log the percentage of valid values
         print(f"  Valid samples: {valid_mask.sum()}/{len(Y)} ({valid_pct:.1f}%)")
 
         if valid_pct < 50:
             print(f"  ERROR: <50% valid values, skipping {output_name}")
-            print(f"  Consider checking model convergence or parameter bounds.")
             continue
-        elif valid_pct < 80:
-            print(f"  WARNING: {100-valid_pct:.1f}% invalid values - results may be less reliable")
+        elif valid_pct < 100:
+            print(f"  WARNING: {100-valid_pct:.1f}% invalid values replaced by the median")
 
-        # Replace inf/nan with median for analysis
         Y_clean = Y.copy()
         Y_clean[~valid_mask] = np.nanmedian(Y)
+        if np.nanvar(Y_clean) == 0:
+            print(f"  Output is constant across samples; skipping {output_name}")
+            continue
 
-        # Calculate Sobol indices
         try:
-            si = sobol.analyze(problem, Y_clean, calc_second_order=False, print_to_console=False)
+            si = sobol.analyze(problem, Y_clean, calc_second_order=False,
+                               print_to_console=False)
             sobol_results[output_name] = si
-
-            # Print results with confidence interval interpretation
-            print(f"\n  First-order indices (S1) - Direct parameter effects:")
             for i, name in enumerate(problem["names"]):
-                s1_val = si['S1'][i]
-                s1_conf = si['S1_conf'][i]
-                # Statistical significance: CI doesn't cross zero
-                is_significant = (s1_val - s1_conf) > 0
-                sig_flag = "*" if is_significant else " "
-                print(f"    {sig_flag} {name}: {s1_val:.4f} ± {s1_conf:.4f}")
-
-            print(f"\n  Total-order indices (ST) - Including interactions:")
-            for i, name in enumerate(problem["names"]):
-                st_val = si['ST'][i]
-                st_conf = si['ST_conf'][i]
-                s1_val = si['S1'][i]
-                # Statistical significance: CI doesn't cross zero
-                is_significant = (st_val - st_conf) > 0
-                sig_flag = "*" if is_significant else " "
-                # Interaction assessment: ST - S1 indicates interaction effects
-                interaction = st_val - s1_val
-                interaction_note = f" [Interaction: {interaction:.4f}]" if interaction > 0.05 else ""
-                print(f"    {sig_flag} {name}: {st_val:.4f} ± {st_conf:.4f}{interaction_note}")
-
-            print(f"\n  Legend: * = statistically significant (95% CI > 0)")
-
+                print(f"    {name}: S1={si['S1'][i]:.4f} ± {si['S1_conf'][i]:.4f}, "
+                      f"ST={si['ST'][i]:.4f} ± {si['ST_conf'][i]:.4f}")
         except Exception as e:
             print(f"  Error calculating indices: {e}")
 
-    # Save Sobol indices
     save_sobol_indices(sobol_results, problem["names"], output_dir)
-
-    # Generate plots
-    plot_sobol_indices(sobol_results, problem["names"], policy_scenario, output_dir)
-
-    # Run convergence diagnostics
-    run_convergence_analysis(results_df, problem, output_dir)
+    run_convergence_analysis(results_df, problem, output_dir, sobol_results)
 
     return sobol_results, results_df
+
 
 def save_sobol_indices(sobol_results, param_names, output_dir):
     """Save Sobol indices to CSV with significance flags and interaction estimates."""
@@ -464,7 +460,11 @@ def plot_sobol_indices(sobol_results, param_names, scenario_name, output_dir):
     print(f"Plots saved to {output_dir}")
 
 
+# ============================================================================
 # CONVERGENCE DIAGNOSTICS
+# ============================================================================
+
+
 def run_convergence_analysis(results_df, problem, output_dir, sobol_results=None):
     """
     Run convergence diagnostics to assess the stability of Sobol indices.
@@ -493,7 +493,7 @@ def run_convergence_analysis(results_df, problem, output_dir, sobol_results=None
     total_runs = len(results_df)
     n_params = problem["num_vars"]
     
-    outputs = ["nitrogen_reduction_pct", "adoption_rate", "cost_effectiveness", "total_policy_cost"]
+    outputs = OUTPUTS
     
     # If sobol_results not passed, compute them
     if sobol_results is None:
@@ -520,14 +520,14 @@ def run_convergence_analysis(results_df, problem, output_dir, sobol_results=None
     print(f"  Parameters: {n_params}")
     
     # Primary output analysis
-    primary_output = "nitrogen_reduction_pct"
+    primary_output = PRIMARY_OUTPUT
     if primary_output not in sobol_results:
         print("  ERROR: Primary output not available for convergence analysis.")
         return
     
     si = sobol_results[primary_output]
     
-    print(f"\n  STABILITY ANALYSIS (Nitrogen Reduction %):")
+    print(f"\n  STABILITY ANALYSIS (mean annual TN reduction %):")
     print(f"  {'Parameter':<25} {'S1':<10} {'S1 CI':<10} {'CV S1':<10} {'ST':<10} {'ST CI':<10} {'CV ST':<10} {'Stable?':<10}")
     print(f"  {'-'*95}")
     
@@ -581,7 +581,7 @@ def run_convergence_analysis(results_df, problem, output_dir, sobol_results=None
     
     print(f"\n  OVERALL ASSESSMENT: {n_stable}/{n_total} parameters have stable indices")
     if n_stable == n_total:
-        print("  ✓ All indices appear well-converged. N=512 is sufficient.")
+        print("  ✓ All indices appear well-converged at this sample size.")
     elif n_stable >= n_total * 0.8:
         print("  ◐ Most indices are stable. Results are generally reliable.")
     else:
@@ -621,14 +621,19 @@ def plot_stability_bars(si, param_names, output_dir):
     ax.set_ylim(-0.2, 1.2)
     ax.grid(True, alpha=0.3, axis='y')
     
-    plt.suptitle("Convergence Assessment: Sobol Indices with Confidence Intervals\n(Nitrogen Reduction %)", fontsize=12, fontweight="bold")
+    plt.suptitle("Convergence Assessment: Sobol Indices with Confidence Intervals\n(Mean annual TN reduction %)", fontsize=12, fontweight="bold")
     plt.tight_layout()
     plt.savefig(output_dir / "convergence_diagnostics.png", dpi=300, bbox_inches="tight")
     plt.close()
     
     print(f"  Convergence plot saved to {output_dir / 'convergence_diagnostics.png'}")
 
+
+# ============================================================================
 # COMPARATIVE ANALYSIS
+# ============================================================================
+
+
 def run_combined_analysis(all_results, output_dir):
     """
     Create comparative visualization across all scenarios.
@@ -653,7 +658,7 @@ def run_combined_analysis(all_results, output_dir):
         all_params.update(PARAM_DEFINITIONS[scenario]["names"])
 
     # Focus on nitrogen reduction for comparative plot
-    output_name = "nitrogen_reduction_pct"
+    output_name = PRIMARY_OUTPUT
 
     fig, ax = plt.subplots(figsize=(12, 6))
 
@@ -690,7 +695,7 @@ def run_combined_analysis(all_results, output_dir):
     ax.set_xticks(x_ticks)
     ax.set_xticklabels(x_labels, rotation=45, ha="right", fontsize=9)
     ax.set_ylabel("Total-order Sobol Index (ST)")
-    ax.set_title("Comparative Parameter Importance Across Scenarios\n(Nitrogen Reduction %)", fontweight="bold")
+    ax.set_title("Comparative Parameter Importance Across Scenarios\n(Mean annual TN reduction %)", fontweight="bold")
     ax.legend(loc="upper right")
     ax.axhline(0, color="black", linewidth=0.5)
     ax.set_ylim(-0.1, 1.1)
@@ -759,12 +764,16 @@ def create_importance_ranking(summary_df, output_dir):
 
     for scenario in ranking_df["Scenario"].unique():
         print(f"\n{scenario}:")
-        subset = ranking_df[(ranking_df["Scenario"] == scenario) & (ranking_df["Output"] == "nitrogen_reduction_pct")]
+        subset = ranking_df[(ranking_df["Scenario"] == scenario) & (ranking_df["Output"] == PRIMARY_OUTPUT)]
         for _, row in subset.iterrows():
             print(f"  {row['Rank']}. {row['Parameter']}: ST={row['ST']:.3f} ({row['Significance']})")
 
 
+# ============================================================================
 # MAIN EXECUTION
+# ============================================================================
+
+
 if __name__ == "__main__":
     import argparse
 
@@ -785,28 +794,49 @@ if __name__ == "__main__":
         "--output_dir",
         type=str,
         default=None,
-        help="Output directory for results",
+        help="Output directory for results (default: sensitivity_results_total_cost)",
+    )
+    parser.add_argument(
+        "--n_samples",
+        type=int,
+        default=N_SAMPLES,
+        help="Saltelli base sample size N",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=FIXED_PARAMS["seed"],
+        help="Model seed shared by all parameter samples",
+    )
+    parser.add_argument(
+        "--analyze_only",
+        action="store_true",
+        help="Compute indices from saved raw results without new runs",
+    )
+    parser.add_argument(
+        "--bmp_cost_mode",
+        choices=("annual", "contract_start"),
+        default="annual",
+        help="BMP accounting mode for this Sobol analysis",
     )
 
     args = parser.parse_args()
-
-    # Setup output directory
-    if args.output_dir is None:
-        output_dir = HY_PATH / "abm_testing" / "sensitivity_results"
-    else:
-        output_dir = Path(args.output_dir)
+    output_dir = Path(args.output_dir) if args.output_dir else DEFAULT_OUTPUT_DIR
 
     # Run analysis for each scenario
     all_results = {}
 
     for scenario in args.scenarios:
         sobol_res, results_df = run_sensitivity_analysis(
-            scenario, n_jobs=args.n_jobs, output_dir=output_dir
+            scenario, n_jobs=args.n_jobs, output_dir=output_dir,
+            n_samples=args.n_samples, seed=args.seed,
+            analyze_only=args.analyze_only,
+            bmp_cost_mode=args.bmp_cost_mode,
         )
         all_results[scenario] = (sobol_res, results_df)
 
     # Combined analysis
-    if len(all_results) > 1:
+    if len(all_results) > 1 and all(res for res, _ in all_results.values()):
         run_combined_analysis(all_results, output_dir)
 
     print("\n" + "="*60)

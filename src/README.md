@@ -73,14 +73,20 @@ abm_testing/
 ├── Data/                          # Required datasets for simulations (same structure as Final_Computations)
 ├── exp5_seq_cali_nit/             # Calibrated parameter sets for all sub-basins (3 seeds each)
 ├── exp7_abm/                      # Input files required for coupled ABM and natural system modeling
-├── Outputs/                       # Refined figures used in the manuscript
-├── sensitivity_results/           # GSA results: one folder per policy scenario + a Combined folder for figures
+├── results_revision/              # Figures, tables, and data in the revised manuscript
+├── revision_experiments/          # Scripts for the 600 revision runs, tables, and figures
+├── tests/                         # Tests of the Q-learning cost calculations
+├── Outputs/                       # Figures from the original submission
+├── sensitivity_results/           # GSA results from the original submission
 ├── abm_integrated.py              # Main coupled ABM + natural system integration module
 ├── abm_sim_integrated.py          # Simulation driver that runs the coupled model and invokes figure generation
 ├── publication_figures.py         # Functions for generating publication-quality figures
 ├── sobol_sensitivity_analysis.py  # Sobol GSA evaluating how coupled-model parameters impact TN reduction,
 │                                  #   BMP adoption rate, cost-effectiveness, and other outputs
-├── sa_figure.py                   # Generates the sensitivity analysis summary figure
+├── sobol_sensitivity_fixed_target.py          # GSA with the 26% target fixed (used for BAU)
+├── sobol_sensitivity_fixed_target_penalty.py  # Same, with the penalty varied (used for C&T and HYB)
+├── gsa_figures.py                 # Fig. 7 of the revised manuscript
+├── sa_figure.py                   # Sensitivity figure from the original submission
 └── util.py                        # Utility functions used across scripts
 ```
 
@@ -94,6 +100,51 @@ abm_testing/
 | `sobol_sensitivity_analysis.py` | Performs Sobol global sensitivity analysis to evaluate how different coupled-model parameters impact TN reduction, BMP adoption rate, cost-effectiveness, and other key outputs. |
 | `sa_figure.py` | Generates the combined sensitivity analysis figure from GSA results. |
 | `util.py` | Shared utility functions used by the simulation and analysis scripts. |
+
+## Revised Version (2026)
+
+### What changed in the model
+
+| Topic | Revised model |
+|---|---|
+| Q-learning settings | Learning rate 0.725, discount factor 0.725, starting exploration rate 0.175, multiplied by 0.90 after each update |
+| Starting Q-values | Each agent's estimated total annual cost of each action |
+| Q-learning cost | Total annual cost to the agent, including payments on active BMP contracts |
+| Q-learning states | 4 deficit × 4 price × 2 BMP capacity categories (32 states). Agents choose only feasible actions |
+| BMP cost | Charged every year of the 5-year contract, with no inflation |
+| BMP contracts | Active for the full 5 years |
+| Remaining deficit | A deficit left after BMP adoption goes to the credit market or is penalized |
+| Penalties | Totals include penalties on credit requests that could not be filled |
+| Runs | 30 seeds (42 to 71) for each case |
+
+These settings are the defaults in the code. The calibrated watershed model and its inputs did not change. The earlier version of the code is in the Git history.
+
+### How to run it
+
+Run these from `src/abm_testing/`. The scripts also need `seaborn`, `geopandas`, and, for the sensitivity analysis, `SALib`.
+
+```bash
+# Quick check: one seed for the three policies
+python -m revision_experiments.run_matrix --execute --seeds 42 \
+  --cases reference_BAU reference_Cap_Trade reference_Hybrid --output-dir revision_experiments/check
+
+# All 600 runs, saved in revision_experiments/outputs/
+python -m revision_experiments.run_matrix --execute
+python -m revision_experiments.validate_runs --require-complete
+
+# Tables and figures
+python -m revision_experiments.make_tables --require-complete
+python -m revision_experiments.make_table3_cost
+python -m revision_experiments.make_manuscript_figure_final
+python -m revision_experiments.figure3_combined
+python -m revision_experiments.mac_tier_actions
+python -m revision_experiments.diagnostics_validation \
+  --input-dir revision_experiments/outputs --output-dir revision_experiments/outputs/diagnostics
+
+# Sensitivity analysis (Fig. 7)
+python sobol_sensitivity_fixed_target.py --scenarios BAU
+python sobol_sensitivity_fixed_target_penalty.py
+```
 
 ## Installation
 

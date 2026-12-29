@@ -17,3 +17,9 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+
+# Model output that can be created again
+src/abm_testing/Outputs/single_run/
+src/abm_testing/revision_experiments/outputs/
+src/abm_testing/revision_experiments/check/
+src/abm_testing/sensitivity_results*_total_cost/

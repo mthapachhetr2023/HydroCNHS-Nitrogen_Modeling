@@ -27,7 +27,10 @@ from .routing import (
 )
 from .water_quality_model.sediment import Sediment
 from .water_quality_model.nitrogen import Nitrogen
-from .water_quality_model.phosphorus import Phosphorus
+try:
+    from .water_quality_model.phosphorus import Phosphorus
+except ImportError:
+    Phosphorus = None  # Not included in this repository; nitrogen runs do not need it.
 from .util import (
     set_logging_config,
     load_model,
@@ -207,6 +210,8 @@ class Model(object):
         #######-----------------------------------------------##########
         # added Phosphorus here
         if ws.get("Phosphorus") is not None:
+            if Phosphorus is None:
+                raise ImportError("The phosphorus module is not included in this repository.")
             self.sim_phosphorus = True
 
             routing = self.routing

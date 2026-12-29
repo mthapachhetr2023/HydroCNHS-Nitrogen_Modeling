@@ -19,6 +19,16 @@ This repository supports the manuscript:
 
 > **A coupled natural-human system model with Q-learning for evaluating agricultural nitrogen management policies**
 
+## Revised Version (2026)
+
+The model and results were updated for the revised manuscript. The main changes are:
+
+- **Q-learning settings:** learning rate 0.725, discount factor 0.725, and a starting exploration rate of 0.175 that is multiplied by 0.90 after each update
+- **Costs:** BMP cost is charged every year of the 5-year contract, and Q-values use each agent's total annual cost
+- **New experiments:** 30 random seeds for each policy, BMP response delays, and tests of the state grid, credit banking, and neighbor network
+
+Figures, tables, and data are in [`src/abm_testing/results_revision/`](src/abm_testing/results_revision/README.md). The full list of changes and the commands to run the model are in [`src/README.md`](src/README.md#revised-version-2026).
+
 ## Repository Structure
 
 Detailed documentation for each component is available in the [`src/README.md`](src/README.md).

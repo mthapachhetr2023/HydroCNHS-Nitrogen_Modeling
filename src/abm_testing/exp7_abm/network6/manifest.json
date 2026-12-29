@@ -1,0 +1,292 @@
+{
+  "created_utc": "2026-11-17T16:02:56.143793+00:00",
+  "source_agent_input": "abm_agt_attr.pkl",
+  "source_sha256": "4a63d2b5b8e01440ba97c5625623fa4518439aa55a2273345083cdf12d183c6c",
+  "schema": [
+    "n_adj",
+    "n_sb",
+    "n_sb_ordered",
+    "cropland",
+    "beta_ab",
+    "id2sb"
+  ],
+  "unchanged_field_sha256": {
+    "n_sb": "9819801e27b336822c74b027fd4814fb3a3fa23339c535a5137ab257dbe21a06",
+    "n_sb_ordered": "bd5f1a6b99cc886ae9d1af5b0401a7279361640e156025d0cae89d7f7d8d637f",
+    "cropland": "b8af0068c324b2965bf4a6c3b3d474ad47583e36d4a3d62e30617eb57ddb4de5",
+    "beta_ab": "42b82eb9215a26947a30a1d3131392f56e09b9ca09c9aa4124faf6e1aa37ee74",
+    "id2sb": "344dd51db79823a02660d84a1c3b5088049822bcc12070614de9b385604b851f"
+  },
+  "networks": [
+    {
+      "behavior_seed": 42,
+      "network_seed": 100042,
+      "path": "abm_agt_attr_seed_42.pkl",
+      "sha256": "395d4f2fe9a49ab470d9f6693acffe46f097c998d74248005d578f39af24a07a",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 43,
+      "network_seed": 100043,
+      "path": "abm_agt_attr_seed_43.pkl",
+      "sha256": "67c1ebdb4b33f7d7e6edf25ca6ea17c75a23b795fb5b01b4ee89a1f3d773341d",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 44,
+      "network_seed": 100044,
+      "path": "abm_agt_attr_seed_44.pkl",
+      "sha256": "833dd62a3264daf1c80b8468668cf61b4a7d638c5968236bca9ebc5b463d69fd",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 45,
+      "network_seed": 100045,
+      "path": "abm_agt_attr_seed_45.pkl",
+      "sha256": "6672c8a5bcbe9b085695ee59fe8f00ab1780f8b1fc376a676244efbfc25fff83",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 46,
+      "network_seed": 100046,
+      "path": "abm_agt_attr_seed_46.pkl",
+      "sha256": "d987abc3d3ba7dd48486f0394ef2e6408690e2fdc725771ac5ba94bec255eaff",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 47,
+      "network_seed": 100047,
+      "path": "abm_agt_attr_seed_47.pkl",
+      "sha256": "d6036f12aa8055588bf55c5286177126a49ff3cf065503fb3b172ce0582edfe2",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 48,
+      "network_seed": 100048,
+      "path": "abm_agt_attr_seed_48.pkl",
+      "sha256": "1f4fe6fe4d00a0174bbda9c45b4c74169374339c86c97f479251024e0f9c06d4",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 49,
+      "network_seed": 100049,
+      "path": "abm_agt_attr_seed_49.pkl",
+      "sha256": "18ccdfe64d4de05bc6e4545b10465415340099047c1b19a91b3bea0f20bd58b3",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 50,
+      "network_seed": 100050,
+      "path": "abm_agt_attr_seed_50.pkl",
+      "sha256": "28787be74d59dc7710e35a28445fd595260351363a5b1c53e9024376c939cf1e",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 51,
+      "network_seed": 100051,
+      "path": "abm_agt_attr_seed_51.pkl",
+      "sha256": "f3108b1d54e2b06b45bcff6db1033146d2a999e185372dd2b0a755df9f61580f",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 52,
+      "network_seed": 100052,
+      "path": "abm_agt_attr_seed_52.pkl",
+      "sha256": "c97d871a2cc2126729807ae4194aad47334b37fb6ed69c60097c4f6ce0320b05",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 53,
+      "network_seed": 100053,
+      "path": "abm_agt_attr_seed_53.pkl",
+      "sha256": "03c16cca42ed54ecda0e70fee014a956c36662e077c6279408c03a805fa0f104",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 54,
+      "network_seed": 100054,
+      "path": "abm_agt_attr_seed_54.pkl",
+      "sha256": "14dedf2588fad9c405e7f6bcd2f9329f7dc978d288ce50819539de50faace2ed",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 55,
+      "network_seed": 100055,
+      "path": "abm_agt_attr_seed_55.pkl",
+      "sha256": "7b8a79e6c582143444adf66880f2a85034d5812d6c5aed76eddcee6a024625d8",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 56,
+      "network_seed": 100056,
+      "path": "abm_agt_attr_seed_56.pkl",
+      "sha256": "8d2aa514d4f190e7019779d4918be62650658680362742423614471886c923ce",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 57,
+      "network_seed": 100057,
+      "path": "abm_agt_attr_seed_57.pkl",
+      "sha256": "44f9267f6ba29fd2af0f9a02c603ebc2074c263b10cbf8d6e761b524cb992e25",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 58,
+      "network_seed": 100058,
+      "path": "abm_agt_attr_seed_58.pkl",
+      "sha256": "a7835ca713cdd3d159a8b5dbeeefa5225012ecd4ce6e0f18b5bac097cf79a9ee",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 59,
+      "network_seed": 100059,
+      "path": "abm_agt_attr_seed_59.pkl",
+      "sha256": "f9a1ec6e02e2ff62a59d6a650263515a5516034df4d819ce6a79758dd44a3965",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 60,
+      "network_seed": 100060,
+      "path": "abm_agt_attr_seed_60.pkl",
+      "sha256": "e20d0c12daa6f95997af37372678d5b62341fe2dfc64a6df6024af2cbadf5cb7",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 61,
+      "network_seed": 100061,
+      "path": "abm_agt_attr_seed_61.pkl",
+      "sha256": "2128cf03e21ef38c8281d6edb969841145f320b691dc2804c993593bf47b2dcb",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 62,
+      "network_seed": 100062,
+      "path": "abm_agt_attr_seed_62.pkl",
+      "sha256": "ad96c64202ebcd47e2d352aa1fa97fd49e87093ace012f67defc9af04cbf0060",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 63,
+      "network_seed": 100063,
+      "path": "abm_agt_attr_seed_63.pkl",
+      "sha256": "616b389f89c30c38f85ff4dc85b45e8fc24998e1cf82308e31f19f2aad1428ee",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 64,
+      "network_seed": 100064,
+      "path": "abm_agt_attr_seed_64.pkl",
+      "sha256": "cc1044f0cf1a5d79f6d0484881993c30e6319ca8a595fd32f6e1728beb75ca73",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 65,
+      "network_seed": 100065,
+      "path": "abm_agt_attr_seed_65.pkl",
+      "sha256": "50c9862df36abf574419a07443aa98b3fa44fbd4fda1ffcddee3c67d1f14cabd",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 66,
+      "network_seed": 100066,
+      "path": "abm_agt_attr_seed_66.pkl",
+      "sha256": "4582463835355df9f0c986ccbb624e162b1741905ceedc0beab8668187edfb5d",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 67,
+      "network_seed": 100067,
+      "path": "abm_agt_attr_seed_67.pkl",
+      "sha256": "93b39d5e3c7dde3e20215ebf97d6786aea003805ed98fd59135b5a64d8fb3fe1",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 68,
+      "network_seed": 100068,
+      "path": "abm_agt_attr_seed_68.pkl",
+      "sha256": "e8a5d037840c7b2c3ffcbc305d51c069fc8d6e9fa9ff27476d2d07abf5d3a14b",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 69,
+      "network_seed": 100069,
+      "path": "abm_agt_attr_seed_69.pkl",
+      "sha256": "73d87faf7ab7c7674a277232b8334c317729402bc5f18bcf5e0ed286fe30e4e0",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 70,
+      "network_seed": 100070,
+      "path": "abm_agt_attr_seed_70.pkl",
+      "sha256": "39cb2f0c14d0cd75240128ea6c9f572e5c9d8e281475d254637387c6dfa82556",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    },
+    {
+      "behavior_seed": 71,
+      "network_seed": 100071,
+      "path": "abm_agt_attr_seed_71.pkl",
+      "sha256": "76aac5b75c9c7e16755c4c514f9651c5c52aa1a9e84eaaeefddcd7a195d8b88e",
+      "agent_count": 330,
+      "neighbors_per_agent": 6,
+      "connected": true
+    }
+  ]
+}
